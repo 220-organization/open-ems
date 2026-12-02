@@ -465,9 +465,10 @@ def _month_end(day: date) -> date:
 
 def build_askoe_example_xlsx() -> bytes:
     """Three DTEK-style month tabs with every day of each month filled."""
-    location = 'ПрАТ "ДТЕК КЕМ"/ТП/ТП-3744/2 СШ 0,4 кВ'
-    point = 'ВРП-3-2 (НДІ "Мясмолпром") (67378537)'
-    serial = "67378537"
+    # Obfuscated placeholders — no real counterparty / site names.
+    location = 'ТОВ "***"/ТП/ТП-0001/2 СШ 0,4 кВ'
+    point = 'ВРП-1 (***) (10000001)'
+    serial = "10000001"
 
     def month_block(start: date, *, with_prefix: bool = True) -> dict[str, Any]:
         month_end = _month_end(start)

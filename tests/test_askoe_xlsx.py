@@ -262,6 +262,9 @@ class TestAskoeXlsx(unittest.TestCase):
         parsed = parse_askoe_xlsx(blob)
         self.assertEqual(parsed["days"][0]["date"], "2025-11-01")
         self.assertEqual(parsed["firstDate"], "2025-11-01")
+        self.assertEqual(parsed["serial"], "10000001")
+        self.assertIn("***", parsed["location"])
+        self.assertIn("***", parsed["point"])
         # Full Nov (30) + Feb (28) + Jul (31).
         self.assertEqual(len(parsed["days"]), 89)
         self.assertEqual(parsed["days"][-1]["date"], "2026-07-31")

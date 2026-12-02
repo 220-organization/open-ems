@@ -123,12 +123,12 @@ export default function AskoeEmulatorUpload({ t, parsed, onParsed, onClear }) {
           <tbody>
             <tr>
               <th>{t("askoeFormatLocation")}</th>
-              <td>ПрАТ "ДТЕК КЕМ"/ТП/…</td>
+              <td>ТОВ "***"/ТП/…</td>
               <td />
             </tr>
             <tr>
               <th>{t("askoeFormatPoint")}</th>
-              <td>ВРП-3-2 … (67378537)</td>
+              <td>ВРП-1 (***) (10000001)</td>
               <td />
             </tr>
             <tr>
@@ -138,8 +138,8 @@ export default function AskoeEmulatorUpload({ t, parsed, onParsed, onClear }) {
             </tr>
             <tr>
               <th>{t("askoeFormatSerial")}</th>
-              <td>67378537</td>
-              <td>67378537</td>
+              <td>10000001</td>
+              <td>10000001</td>
             </tr>
             <tr>
               <th>{t("askoeFormatDate")}</th>
