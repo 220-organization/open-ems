@@ -1067,6 +1067,15 @@
   font-weight: 600;
 }
 
+.dam-date-emulator-pos {
+  margin-left: 4px;
+  padding: 0 8px;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--pf-muted, rgba(26, 10, 30, 0.62));
+  white-space: nowrap;
+}
+
 .dam-date-btn:hover {
   border-color: rgba(252, 1, 155, 0.45);
 }
@@ -1213,9 +1222,33 @@
 
 /* Legend moved outside LineChart so Recharts does not shrink plot width (keeps X aligned with bar chart). */
 .dam-recharts-wrap--line-stack {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: stretch;
+}
+
+.dam-command-dot {
+  cursor: pointer;
+}
+
+.dam-command-dot-tip {
+  position: absolute;
+  z-index: 5;
+  transform: translate(-50%, calc(-100% - 10px));
+  pointer-events: none;
+  max-width: 360px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.dam-command-dot-tip__time {
+  margin: 0;
+  font-weight: 600;
+}
+
+.dam-command-dot-tip__text {
+  margin: 4px 0 0;
 }
 
 .dam-line-legend {

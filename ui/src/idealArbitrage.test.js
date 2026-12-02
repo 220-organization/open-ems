@@ -1,5 +1,6 @@
 import {
   computeIdealArbitrageDay,
+  sizePerfectBattery,
   IDEAL_SOC_MIN,
   IDEAL_SOC_MAX,
 } from "./idealArbitrage";
@@ -189,5 +190,53 @@ describe("computeIdealArbitrageDay", () => {
       expect(h.socPercent).toBeGreaterThanOrEqual(IDEAL_SOC_MIN - 1e-9);
       expect(h.socPercent).toBeLessThanOrEqual(IDEAL_SOC_MAX + 1e-9);
     }
+  });
+});
+
+describe("sizePerfectBattery", () => {
+  test("flat price yields zero day income", () => {
+    const r = sizePerfectBattery({
+      prices: hours(5),
+      loadKwh: hours(2),
+      batteryLcoePerKwh: 0,
+    });
+    expect(r).not.toBeNull();
+    expect(r.dayIncome).toBeCloseTo(0, 6);
+    expect(r.chargedKwh).toBeLessThan(1e-6);
+  });
+
+  test("two-price day picks a finite battery and cashflows add up", () => {
+    const prices = hours(2);
+    for (let i = 0; i < 6; i++) prices[i] = 1;
+    for (let i = 17; i < 22; i++) prices[i] = 20;
+    const loadKwh = hours(1);
+    loadKwh[18] = 4;
+    const r = sizePerfectBattery({
+      prices,
+      loadKwh,
+      batteryLcoePerKwh: 0,
+    });
+    expect(r).not.toBeNull();
+    expect(r.powerKw).toBe(4);
+    expect(r.capacityKwh).toBeGreaterThan(0);
+    expect(r.capacityKwh).toBeLessThanOrEqual(4 * 12 + 1e-9);
+    expect(r.dayIncome).toBeCloseTo(r.income - r.spend, 6);
+    expect(r.dayIncome).toBeGreaterThan(0);
+    expect(r.chargedKwh).toBeGreaterThan(0);
+    expect(r.dischargedKwh).toBeGreaterThan(0);
+  });
+
+  test("larger capacity stops adding once saving saturates", () => {
+    const prices = hours(2);
+    for (let i = 0; i < 4; i++) prices[i] = 1;
+    for (let i = 18; i < 22; i++) prices[i] = 15;
+    const r = sizePerfectBattery({
+      prices,
+      loadKwh: hours(2),
+      batteryLcoePerKwh: 0,
+    });
+    expect(r).not.toBeNull();
+    // Peak load 2 kW → 12 h cap is 24 kWh; saturation should pick less.
+    expect(r.capacityKwh).toBeLessThan(24);
   });
 });

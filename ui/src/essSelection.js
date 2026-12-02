@@ -10,6 +10,7 @@ export const ESS_PREFIX_UBETTER = 'ubetter:';
 export const ESS_PREFIX_GRIDLAB = 'gridlab:';
 export const ESS_PREFIX_DC_EV = 'dc-ev:';
 export const ESS_PREFIX_AC_EV = 'ac-ev:';
+export const ESS_PREFIX_EMULATOR = 'emulator:';
 
 const EV_PORT_PREFIXES = [
   ESS_PREFIX_DEYE,
@@ -18,6 +19,7 @@ const EV_PORT_PREFIXES = [
   ESS_PREFIX_GRIDLAB,
   ESS_PREFIX_DC_EV,
   ESS_PREFIX_AC_EV,
+  ESS_PREFIX_EMULATOR,
 ];
 
 export function normalizeEssSelectionValue(raw) {
@@ -37,6 +39,12 @@ export function parseEssSelection(value) {
   if (s.startsWith(ESS_PREFIX_GRIDLAB)) return { provider: 'gridlab', id: s.slice(ESS_PREFIX_GRIDLAB.length) };
   if (s.startsWith(ESS_PREFIX_DC_EV)) return { provider: 'dc-ev', id: s.slice(ESS_PREFIX_DC_EV.length) };
   if (s.startsWith(ESS_PREFIX_AC_EV)) return { provider: 'ac-ev', id: s.slice(ESS_PREFIX_AC_EV.length) };
+  if (s.startsWith(ESS_PREFIX_EMULATOR)) {
+    return {
+      provider: 'emulator',
+      id: s.slice(ESS_PREFIX_EMULATOR.length) || 'askoe',
+    };
+  }
   return { provider: null, id: '' };
 }
 

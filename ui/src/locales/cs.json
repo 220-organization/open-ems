@@ -403,7 +403,7 @@
   "gridlabStale": "zastaralé",
   "gridlabAgeSeconds": "před {{n}} s",
   "gridlabAgeMinutes": "před {{n}} min",
-  "gridlabTotalsTitle": "GridLab BESS",
+  "gridlabTotalsTitle": "Custom BESS",
   "gridlabTotalsLoading": "Načítání…",
   "gridlabTotalsError": "Nepodařilo se načíst data GridLab",
   "gridlabTotalsNotConfigured": "GridLab není nakonfigurován",

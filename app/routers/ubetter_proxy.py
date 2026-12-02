@@ -377,6 +377,7 @@ async def post_discharge_route(
 async def get_events_route(
     sn: str = Query(..., min_length=1, max_length=128, description="Ubetter device serial number"),
     hours: int = Query(168, ge=1, le=720, description="How far back to list stored alarms"),
+    kind: str = Query("", max_length=16, description="command returns stored commands and skips the cloud alarm sync"),
     db: AsyncSession = Depends(get_db),
 ):
     """Alarm log from ubetter_event. The live faultList is stored before the list is returned."""
@@ -386,14 +387,21 @@ async def get_events_route(
             headers=_NO_STORE_CACHE,
         )
     device_sn = sn.strip()
+    commands_only = kind.strip() == "command"
+    if not commands_only:
+        try:
+            await sync_device_alarms_from_cloud(db, device_sn)
+            await db.commit()
+        except Exception as exc:
+            await db.rollback()
+            _log_ubetter_route_error("GET /api/ubetter/events sync", exc)
     try:
-        await sync_device_alarms_from_cloud(db, device_sn)
-        await db.commit()
-    except Exception as exc:
-        await db.rollback()
-        _log_ubetter_route_error("GET /api/ubetter/events sync", exc)
-    try:
-        items = await list_stored_events(db, device_sn, hours=hours)
+        items = await list_stored_events(
+            db,
+            device_sn,
+            hours=hours,
+            alarm_source="command" if commands_only else None,
+        )
     except Exception as exc:
         logger.exception("GET /api/ubetter/events — failed sn=%s: %s", device_sn, exc)
         raise HTTPException(status_code=502, detail=str(exc)) from exc

@@ -409,7 +409,7 @@
   "gridlabStale": "veraltet",
   "gridlabAgeSeconds": "vor {{n}} s",
   "gridlabAgeMinutes": "vor {{n}} Min.",
-  "gridlabTotalsTitle": "GridLab BESS",
+  "gridlabTotalsTitle": "Custom BESS",
   "gridlabTotalsLoading": "Laden…",
   "gridlabTotalsError": "GridLab-Daten konnten nicht geladen werden",
   "gridlabTotalsNotConfigured": "GridLab nicht konfiguriert",

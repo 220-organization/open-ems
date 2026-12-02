@@ -27,6 +27,7 @@ import {
   pickClusterLiveStatus,
   pickClusterSocPercent,
 } from "./powerFlowEngine";
+import AskoeEmulatorUpload from "./AskoeEmulatorUpload";
 import DamChartPanel from "./DamChartPanel";
 import RdnConsultationCallback from "./RdnConsultationCallback";
 import DeyeInverterMessengerModal from "./DeyeInverterMessengerModal";
@@ -46,9 +47,10 @@ import {
   usesDeyeFlowBalance,
 } from "./deyeFlowBalanceSites";
 import {
-  compareInvertersByAddedAtDesc,
+  compareSourceLabels,
   evPortStationNumbersForInverter,
   inverterSelectShortLabel,
+  newestThenAlphabetical,
   sourceMenuTextMatches,
 } from "./deyeInverterDisplay";
 import {
@@ -60,6 +62,7 @@ import {
   ESS_PREFIX_AC_EV,
   ESS_PREFIX_DEYE,
   ESS_PREFIX_DC_EV,
+  ESS_PREFIX_EMULATOR,
   ESS_PREFIX_HUAWEI,
   ESS_PREFIX_UBETTER,
   ESS_PREFIX_GRIDLAB,
@@ -2863,6 +2866,7 @@ export default function PowerFlowPage({
   }, [loadGridlabDevices]);
 
   const [inverterValue, setInverterValue] = useState("");
+  const [askoeEmulator, setAskoeEmulator] = useState(null);
   const deyeCombinedItems = useMemo(() => {
     const byKey = new Map();
     for (const row of inverterRows.items) {
@@ -2912,7 +2916,7 @@ export default function PowerFlowPage({
       }
       prev.pinRequired = prev.pinRequired || !!row?.pinRequired;
     }
-    return Array.from(byKey.values()).sort(compareInvertersByAddedAtDesc);
+    return newestThenAlphabetical(Array.from(byKey.values()));
   }, [inverterRows.items]);
   const deyeSnToRepresentative = useMemo(() => {
     const m = new Map();
@@ -3017,6 +3021,8 @@ export default function PowerFlowPage({
       setInverterValue(
         `${parsed.provider === "ac-ev" ? ESS_PREFIX_AC_EV : ESS_PREFIX_DC_EV}${parsed.id || "all"}`,
       );
+    } else if (parsed.provider === "emulator") {
+      setInverterValue(`${ESS_PREFIX_EMULATOR}${parsed.id || "askoe"}`);
     }
   }, [
     inverterRows,
@@ -3055,18 +3061,24 @@ export default function PowerFlowPage({
   const selUbetterSn = essSel.provider === "ubetter" ? essSel.id.trim() : "";
   const selGridlabDeviceId =
     essSel.provider === "gridlab" ? essSel.id.trim() : "";
+  const selEmulator = essSel.provider === "emulator";
   const selEvPortsAcdc = evPortsAcdcFromProvider(essSel.provider, essSel.id);
   const selEvPortsAggregate = selEvPortsAcdc != null;
   const readOnlyEssSelected = Boolean(
-    selHuaweiStationCode || selUbetterSn || selGridlabDeviceId,
+    selHuaweiStationCode || selUbetterSn || selGridlabDeviceId || selEmulator,
   );
   const essAnySelected = Boolean(
     selInverterSn ||
     selHuaweiStationCode ||
     selUbetterSn ||
     selGridlabDeviceId ||
-    selEvPortsAggregate,
+    selEvPortsAggregate ||
+    selEmulator,
   );
+
+  useEffect(() => {
+    if (!selEmulator) setAskoeEmulator(null);
+  }, [selEmulator]);
 
   const showMinerNode = showMinerOnPowerFlow() && !essAnySelected;
 
@@ -7605,6 +7617,13 @@ export default function PowerFlowPage({
       label: null,
       items: [menuItem("", t("inverterSelectLabel"))],
     });
+    inverterMenuGroups.push({
+      key: "emulator",
+      label: null,
+      items: [
+        menuItem(`${ESS_PREFIX_EMULATOR}askoe`, t("essEmulator")),
+      ],
+    });
     if (
       gridlabRows.configured &&
       !gridlabRows.loading &&
@@ -7639,9 +7658,15 @@ export default function PowerFlowPage({
         items: [menuItem("", t("ubetterAuthFailedHint"), { disabled: true })],
       });
     } else if (ubetterListReady && ubetterRows.items.length > 0) {
+      const ubetterItems = [...ubetterRows.items].sort((a, b) =>
+        compareSourceLabels(
+          inverterSelectShortLabel(a.name, a.sn),
+          inverterSelectShortLabel(b.name, b.sn),
+        ),
+      );
       inverterMenuGroups.push({
         label: t("essUbetter"),
-        items: ubetterRows.items.map((row) => {
+        items: ubetterItems.map((row) => {
           const shortLabel = inverterSelectShortLabel(row.name, row.sn);
           const offline = row.online === false;
           const onlineSuffix = offline ? ` · ${t("ubetterOffline")}` : "";
@@ -7715,9 +7740,15 @@ export default function PowerFlowPage({
         ],
       });
     } else if (huaweiListReady && huaweiRows.items.length > 0) {
+      const huaweiItems = [...huaweiRows.items].sort((a, b) =>
+        compareSourceLabels(
+          inverterSelectShortLabel(a.stationName, a.stationCode),
+          inverterSelectShortLabel(b.stationName, b.stationCode),
+        ),
+      );
       inverterMenuGroups.push({
         label: t("essHuaweiFusionSolar"),
-        items: huaweiRows.items.map((row) => {
+        items: huaweiItems.map((row) => {
           const offline =
             row.stationCode === selHuaweiStationCode &&
             huaweiLive?.online === false;
@@ -7987,12 +8018,23 @@ export default function PowerFlowPage({
                 <div
                   className={`pf-graph-wrap${kioskMode ? " pf-graph-wrap--kiosk" : ""}`}
                 >
+                  {selEmulator ? (
+                    <AskoeEmulatorUpload
+                      t={t}
+                      parsed={askoeEmulator}
+                      onParsed={setAskoeEmulator}
+                      onClear={() => setAskoeEmulator(null)}
+                    />
+                  ) : null}
                   <div
                     id="pf-graph"
                     ref={graphRef}
-                    className={`pf-graph${kioskMode ? " pf-graph--kiosk" : ""}`}
+                    className={`pf-graph${kioskMode ? " pf-graph--kiosk" : ""}${
+                      selEmulator ? " pf-graph--emulator-hidden" : ""
+                    }`}
                     style={{ "--pf-graph-anchor-pct": `${graphAnchorPct}%` }}
                     aria-label={t("graphAriaLabel")}
+                    hidden={selEmulator}
                   >
                     <div className="pf-graph-sizer" aria-hidden="true" />
                     <svg
@@ -9341,6 +9383,12 @@ export default function PowerFlowPage({
                   liveEvPortsPowerW={
                     selEvPortsAcdc && evPortsLive.powerW != null
                       ? Number(evPortsLive.powerW)
+                      : undefined
+                  }
+                  commandEventsReload={ubetterEventsReload}
+                  emulatorAskoe={
+                    selEmulator && askoeEmulator?.days?.length
+                      ? askoeEmulator
                       : undefined
                   }
                   t={t}

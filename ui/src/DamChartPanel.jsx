@@ -13,8 +13,10 @@ import {
   Tooltip,
   XAxis,
   YAxis,
+  Customized,
 } from "recharts";
 import "./dam-chart.css";
+import "./askoe-emulator.css";
 import {
   DEYE_FLOW_BALANCE_PV_FACTOR,
   usesDeyeFlowBalance,
@@ -23,10 +25,17 @@ import HuaweiTotalsPanel from "./HuaweiTotalsPanel";
 import UbetterTotalsPanel from "./UbetterTotalsPanel";
 import GridLabTotalsPanel from "./GridLabTotalsPanel";
 import DeyeTotalsPanel from "./DeyeTotalsPanel";
-import { computeIdealArbitrageDay } from "./idealArbitrage";
+import {
+  computeIdealArbitrageDay,
+  sizePerfectBattery,
+} from "./idealArbitrage";
 import { useKwhCalibration } from "./KwhCalibrationContext";
 import { useTheme } from "./useTheme";
 import { VYRII_EMS_LOGO_SRC } from "./vyriiEmsLogo";
+import {
+  COMMAND_DOT_COLOR,
+  commandMarkersForTradeDay,
+} from "./commandChartMarkers";
 
 function apiUrl(path) {
   const base = (process.env.REACT_APP_API_BASE_URL || "").replace(/\/$/, "");
@@ -257,6 +266,70 @@ function clampTradeDayIsoForMarket(iso, market) {
 /** Calendar “today” for DAM trade-day semantics (Kyiv for OREE, Brussels for ENTSO-E). */
 function tradeCalendarTodayIso(market) {
   return market === "entsoe" ? brusselsCalendarIso() : kyivCalendarIso();
+}
+
+const COMMAND_DOT_R = 5;
+
+/** Keep a fractional hour inside the plot so a dot near midnight still sits on the axis. */
+function clampCommandDotX(scale, xHour, offset) {
+  const raw = typeof scale === "function" ? scale(xHour) : NaN;
+  if (!Number.isFinite(raw)) return null;
+  const left = Number(offset?.left);
+  const width = Number(offset?.width);
+  if (!Number.isFinite(left) || !Number.isFinite(width)) return raw;
+  return Math.min(left + width, Math.max(left, raw));
+}
+
+/** Pink dots on the DAM x-axis at the Kyiv time a command was sent. */
+function CommandAxisDots({ xAxisMap, offset, markers, activeId, onHover }) {
+  const xAxis = xAxisMap
+    ? Object.values(xAxisMap).find((axis) => typeof axis?.scale === "function")
+    : null;
+  if (!xAxis || !offset || !markers?.length) return null;
+  const axisY = offset.top + offset.height;
+  const cy = axisY - COMMAND_DOT_R;
+  return (
+    <g className="dam-command-dots">
+      {markers.map((marker) => {
+        const cx = clampCommandDotX(xAxis.scale, marker.xHour, offset);
+        if (cx == null) return null;
+        const active = marker.id === activeId;
+        return (
+          <g
+            key={marker.id}
+            className="dam-command-dot"
+            onMouseEnter={(event) => {
+              event.stopPropagation();
+              onHover?.({
+                id: marker.id,
+                cx,
+                cy: axisY,
+                clock: marker.clock,
+                text: marker.text,
+              });
+            }}
+            onMouseMove={(event) => event.stopPropagation()}
+            onMouseLeave={(event) => {
+              event.stopPropagation();
+              onHover?.(null);
+            }}
+          >
+            <circle cx={cx} cy={cy} r={12} fill="transparent" />
+            <circle
+              cx={cx}
+              cy={cy}
+              r={active ? COMMAND_DOT_R + 1 : COMMAND_DOT_R}
+              fill={COMMAND_DOT_COLOR}
+              stroke="#ffffff"
+              strokeWidth={1.5}
+            >
+              <title>{marker.text}</title>
+            </circle>
+          </g>
+        );
+      })}
+    </g>
+  );
 }
 
 /** X-axis `hour` bucket → compact tooltip clock (hour start of the slot). */
@@ -820,6 +893,8 @@ function kyivHourIndexNowForDate(tradeDayIso) {
  * @param {'dc' | 'ac' | 'bb'} [evPortsAcdc] — EV fleet (fast/slow/BB chargers); grid import bars from DB (`/api/b2b/ev-ports-hourly`).
  * @param {number} [liveEvPortsPowerW] — live aggregate EV power (W) for current-hour overlay when DB samples are sparse.
  * @param {number} [liveSocPercent] — current SoC (cluster average when several inverters). Replaces today's blue-line point.
+ * @param {number} [commandEventsReload] — bump after a command so the x-axis dots refresh immediately.
+ * @param {object} [emulatorAskoe] — parsed DTEK ASKOE workbook for the perfect-arbitrage emulator.
  */
 export default function DamChartPanel({
   t,
@@ -837,6 +912,8 @@ export default function DamChartPanel({
   evPortsAcdc: evPortsAcdcProp,
   liveEvPortsPowerW,
   liveSocPercent,
+  commandEventsReload = 0,
+  emulatorAskoe = null,
 }) {
   const { theme, cycleTheme, isDark } = useTheme();
   const { isApproximate, formatEnergyKwh } = useKwhCalibration();
@@ -910,6 +987,8 @@ export default function DamChartPanel({
     readDamXlsxPaidId(),
   );
   const [damDownloadHost, setDamDownloadHost] = useState(null);
+  const [commandEvents, setCommandEvents] = useState([]);
+  const [commandDotTip, setCommandDotTip] = useState(null);
   useEffect(() => {
     if (variant !== "embedded") {
       setDamDownloadHost(null);
@@ -1003,23 +1082,143 @@ export default function DamChartPanel({
   const deyeNoExportMode =
     Boolean(effectiveInverterSn) &&
     DEYE_NO_EXPORT_DEVICE_SNS.has(effectiveInverterSn);
+  const emulatorMode = Boolean(emulatorAskoe?.days?.length);
+  const emulatorDayByIso = useMemo(() => {
+    const map = new Map();
+    if (!emulatorMode) return map;
+    for (const day of emulatorAskoe.days) {
+      const iso = String(day?.date || "").trim();
+      // Keep the first block when a DTEK file repeats calendar labels.
+      if (iso && !map.has(iso)) map.set(iso, day);
+    }
+    return map;
+  }, [emulatorMode, emulatorAskoe]);
+  const emulatorDateList = useMemo(
+    () => [...emulatorDayByIso.keys()].sort(),
+    [emulatorDayByIso],
+  );
+  // Workbook-order first day (first sheet × first column), not chronological min.
+  const emulatorOpenDate = useMemo(() => {
+    if (!emulatorMode || !emulatorDateList.length) return null;
+    const fromFile = String(emulatorAskoe?.firstDate || "").trim();
+    if (fromFile && emulatorDayByIso.has(fromFile)) return fromFile;
+    return emulatorDateList[0];
+  }, [emulatorMode, emulatorAskoe, emulatorDateList, emulatorDayByIso]);
+  const emulatorFileKey = useMemo(() => {
+    if (!emulatorMode || !emulatorOpenDate) return "";
+    return [
+      emulatorAskoe?.fileName || "",
+      emulatorAskoe?.serial || "",
+      emulatorOpenDate,
+      emulatorDateList[emulatorDateList.length - 1] || "",
+      String(emulatorDateList.length),
+    ].join("|");
+  }, [emulatorMode, emulatorAskoe, emulatorOpenDate, emulatorDateList]);
+
+  useEffect(() => {
+    if (!emulatorMode || !emulatorOpenDate) return;
+    // Always open the file's first sheet day (e.g. 01.11.2025), ignore URL date.
+    setTradeDay(emulatorOpenDate);
+  }, [emulatorMode, emulatorFileKey, emulatorOpenDate]);
+
+  useEffect(() => {
+    if (!emulatorMode) return;
+    setDamMarket("oree");
+    setDamSeriesVisible((v) => ({
+      ...v,
+      primary: true,
+      soc: false,
+      socIdeal: true,
+      hz: false,
+    }));
+  }, [emulatorMode]);
+
   const showEnergyBars = Boolean(
-    effectiveInverterSn ||
-    effectiveHuaweiStation ||
-    effectiveEvPortsAcdc ||
-    effectiveUbetterDevice ||
-    effectiveGridlabDevice,
+    emulatorMode ||
+      effectiveInverterSn ||
+      effectiveHuaweiStation ||
+      effectiveEvPortsAcdc ||
+      effectiveUbetterDevice ||
+      effectiveGridlabDevice,
   );
   const showPvLoadBars = Boolean(
-    effectiveInverterSn ||
-    effectiveHuaweiStation ||
-    effectiveUbetterDevice ||
-    effectiveGridlabDevice,
+    emulatorMode ||
+      effectiveInverterSn ||
+      effectiveHuaweiStation ||
+      effectiveUbetterDevice ||
+      effectiveGridlabDevice,
   );
   const showDeyeExtras = Boolean(
-    (effectiveInverterSn || effectiveUbetterDevice || effectiveGridlabDevice) &&
-    !effectiveHuaweiStation,
+    emulatorMode ||
+      ((effectiveInverterSn ||
+        effectiveUbetterDevice ||
+        effectiveGridlabDevice) &&
+        !effectiveHuaweiStation),
   );
+
+  const commandMarkerLabels = useMemo(
+    () => ({
+      schedule: t("ubetterSlotsLabel"),
+      charge: t("ubetterChargePower"),
+      discharge: t("ubetterDischargePower"),
+      idle: t("ubetterSlotIdle"),
+      unit: t("powerLimitUnit"),
+    }),
+    [t],
+  );
+
+  useEffect(() => {
+    setCommandEvents([]);
+    setCommandDotTip(null);
+  }, [effectiveUbetterDevice, effectiveInverterSn]);
+
+  useEffect(() => {
+    const ubetterSn = effectiveUbetterDevice;
+    const deyeSn = ubetterSn ? "" : effectiveInverterSn;
+    if (!ubetterSn && !deyeSn) return undefined;
+    let cancelled = false;
+    const load = async () => {
+      const path = ubetterSn
+        ? `/api/ubetter/events?${new URLSearchParams({
+            sn: ubetterSn,
+            hours: "720",
+            kind: "command",
+          })}`
+        : `/api/deye/alerts?${new URLSearchParams({
+            deviceSn: deyeSn,
+            hours: "720",
+            kind: "command",
+          })}`;
+      try {
+        const r = await fetch(apiUrl(path), { cache: "no-store" });
+        const data = await r.json().catch(() => ({}));
+        if (cancelled || !r.ok || data?.ok === false) return;
+        setCommandEvents(Array.isArray(data.items) ? data.items : []);
+      } catch {
+        /* keep the dots already on the axis */
+      }
+    };
+    void load();
+    const id = setInterval(() => void load(), 20_000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [effectiveUbetterDevice, effectiveInverterSn, commandEventsReload]);
+
+  const commandMarkers = useMemo(
+    () =>
+      commandMarkersForTradeDay(commandEvents, tradeDay, commandMarkerLabels),
+    [commandEvents, tradeDay, commandMarkerLabels],
+  );
+
+  useEffect(() => {
+    setCommandDotTip((tip) =>
+      tip && !commandMarkers.some((marker) => marker.id === tip.id)
+        ? null
+        : tip,
+    );
+  }, [commandMarkers]);
 
   const damChartMobile = useDamChartMobileLayout();
 
@@ -1479,6 +1678,7 @@ export default function DamChartPanel({
 
   useEffect(() => {
     if (
+      emulatorMode ||
       effectiveHuaweiStation ||
       (!effectiveInverterSn &&
         !effectiveUbetterDevice &&
@@ -1552,11 +1752,13 @@ export default function DamChartPanel({
     effectiveUbetterDevice,
     effectiveGridlabDevice,
     effectiveHuaweiStation,
+    emulatorMode,
   ]);
 
   // Ideal arbitrage: capacity, charge/discharge limits, and D−1 load/PV (Deye only).
   useEffect(() => {
     if (
+      emulatorMode ||
       !effectiveInverterSn ||
       effectiveHuaweiStation ||
       effectiveUbetterDevice ||
@@ -1651,6 +1853,7 @@ export default function DamChartPanel({
     effectiveHuaweiStation,
     effectiveUbetterDevice,
     effectiveGridlabDevice,
+    emulatorMode,
   ]);
 
   useEffect(() => {
@@ -1914,11 +2117,21 @@ export default function DamChartPanel({
   const rows = useMemo(() => {
     const damArr = getHourlyDamPerKwhFromPayload(payload);
     if (!payload?.ok || !Array.isArray(damArr)) return [];
-    const dam = damArr;
-    const esPayload = damMarket === "oree" ? entsoeOverlayByZone.ES : null;
-    const plPayload = damMarket === "oree" ? entsoeOverlayByZone.PL : null;
+    // Ignore DAM/ENTSO-E series from a previous trade day while the new day loads.
+    const pricesAreForTradeDay = String(payload?.date || "") === tradeDay;
+    const dam = pricesAreForTradeDay ? damArr : damArr.map(() => null);
+    const esPayload =
+      pricesAreForTradeDay && damMarket === "oree"
+        ? entsoeOverlayByZone.ES
+        : null;
+    const plPayload =
+      pricesAreForTradeDay && damMarket === "oree"
+        ? entsoeOverlayByZone.PL
+        : null;
     const uaEntsoPayload =
-      damMarket === "oree" ? entsoeOverlayByZone.UA_ENTSO : null;
+      pricesAreForTradeDay && damMarket === "oree"
+        ? entsoeOverlayByZone.UA_ENTSO
+        : null;
     const entsoeEsEurArr =
       esPayload?.ok && Array.isArray(esPayload.hourlyPriceDamEurPerKwh)
         ? esPayload.hourlyPriceDamEurPerKwh
@@ -2077,6 +2290,31 @@ export default function DamChartPanel({
         pvLoadLive: false,
       };
     });
+
+    if (emulatorMode) {
+      const day = emulatorDayByIso.get(tradeDay);
+      const hours = Array.isArray(day?.hourlyKwh) ? day.hourlyKwh : null;
+      for (let i = 0; i < 24; i++) {
+        const load =
+          hours && hours[i] != null && Number.isFinite(Number(hours[i]))
+            ? Math.abs(Number(hours[i]))
+            : null;
+        out[i] = {
+          ...out[i],
+          socPercent: null,
+          gridFreqHz: null,
+          gridOffGrid: false,
+          // No PV in the ASKOE A+ file — gen/load chart shows load only.
+          pvKwh: null,
+          consKwhNeg: load != null ? -load : null,
+          // Grid without BESS = site load (all import); ideal overlay can export.
+          gridKw: load != null ? load : null,
+          gridKwLive: false,
+          gridKwFromLoad: true,
+          pvLoadLive: false,
+        };
+      }
+    }
 
     if (
       effectiveHuaweiStation &&
@@ -2328,9 +2566,12 @@ export default function DamChartPanel({
     liveSocPercent,
     liveOffGrid,
     eurUahRate,
+    emulatorMode,
+    emulatorDayByIso,
   ]);
 
   const idealPlan = useMemo(() => {
+    if (emulatorMode) return null;
     if (
       !effectiveInverterSn ||
       effectiveHuaweiStation ||
@@ -2404,6 +2645,7 @@ export default function DamChartPanel({
     });
   }, [
     rows,
+    emulatorMode,
     effectiveInverterSn,
     effectiveHuaweiStation,
     effectiveUbetterDevice,
@@ -2418,16 +2660,63 @@ export default function DamChartPanel({
     eurUahRate,
   ]);
 
+  const emulatorPerfect = useMemo(() => {
+    if (!emulatorMode) return null;
+    const day = emulatorDayByIso.get(tradeDay);
+    if (!day) return null;
+    if (batteryLcoeUahPerKwh == null) return null;
+    if (!rows.length) return null;
+    const prices = rows.map((r) =>
+      r.damPriceKwh != null && Number.isFinite(Number(r.damPriceKwh))
+        ? Number(r.damPriceKwh)
+        : null,
+    );
+    const loadKwh = Array.from({ length: 24 }, (_, i) => {
+      const v = day.hourlyKwh?.[i];
+      return v != null && Number.isFinite(Number(v)) ? Math.abs(Number(v)) : 0;
+    });
+    return sizePerfectBattery({
+      prices,
+      loadKwh,
+      batteryLcoePerKwh: Math.max(0, Number(batteryLcoeUahPerKwh) || 0),
+    });
+  }, [
+    emulatorMode,
+    emulatorDayByIso,
+    tradeDay,
+    batteryLcoeUahPerKwh,
+    rows,
+  ]);
+
+  const activeIdealPlan = emulatorPerfect?.plan || idealPlan;
+
   const chartRows = useMemo(() => {
-    if (!idealPlan?.hours?.length) {
+    if (!activeIdealPlan?.hours?.length) {
       return rows.map((r) => ({
         ...r,
         socIdealPercent: null,
         gridIdealKw: null,
       }));
     }
+    // Emulator: the only grid series is perfect-arbitrage import/export.
+    if (emulatorMode) {
+      return rows.map((r, i) => {
+        const h = activeIdealPlan.hours[i];
+        const idealGrid =
+          h?.gridKwh != null && Number.isFinite(Number(h.gridKwh))
+            ? Number(h.gridKwh)
+            : null;
+        return {
+          ...r,
+          socIdealPercent: h?.socPercent ?? null,
+          gridKw: idealGrid,
+          gridKwFromLoad: false,
+          gridIdealKw: null,
+        };
+      });
+    }
     return rows.map((r, i) => {
-      const h = idealPlan.hours[i];
+      const h = activeIdealPlan.hours[i];
       return {
         ...r,
         socIdealPercent: h?.socPercent ?? null,
@@ -2435,9 +2724,11 @@ export default function DamChartPanel({
         gridIdealKw: r.gridOffGrid ? null : (h?.gridKwh ?? null),
       };
     });
-  }, [rows, idealPlan]);
+  }, [rows, activeIdealPlan, emulatorMode]);
 
-  const hasIdealOverlay = Boolean(idealPlan?.hours?.length);
+  const hasIdealPlan = Boolean(activeIdealPlan?.hours?.length);
+  // Dual grid bars (fact vs ideal) — device mode only; emulator is ideal-only.
+  const hasIdealOverlay = Boolean(!emulatorMode && hasIdealPlan);
 
   const lostSolarForecast = useMemo(
     () => computeLostSolarForecast(chartRows, clearSkyWeights),
@@ -2494,7 +2785,36 @@ export default function DamChartPanel({
 
   const showSocAxis = Boolean(
     showDeyeExtras &&
-    (damSeriesVisible.soc || (damSeriesVisible.socIdeal && hasIdealOverlay)),
+      (damSeriesVisible.soc ||
+        (damSeriesVisible.socIdeal && hasIdealPlan) ||
+        (emulatorMode && hasIdealPlan)),
+  );
+
+  const emulatorDayIdx = emulatorMode
+    ? emulatorDateList.indexOf(tradeDay)
+    : -1;
+  const emulatorPrevDisabled =
+    emulatorMode && (emulatorDayIdx <= 0 || emulatorDateList.length === 0);
+  const emulatorNextDisabled =
+    emulatorMode &&
+    (emulatorDayIdx < 0 || emulatorDayIdx >= emulatorDateList.length - 1);
+  const emulatorDayMissing =
+    emulatorMode &&
+    emulatorDateList.length > 0 &&
+    !emulatorDayByIso.has(tradeDay);
+  const emulatorDateMin = emulatorDateList[0] || undefined;
+  const emulatorDateMax =
+    emulatorDateList.length > 0
+      ? emulatorDateList[emulatorDateList.length - 1]
+      : undefined;
+
+  const fmtAskoeMoney = useMemo(
+    () =>
+      new Intl.NumberFormat(bcp47, {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 2,
+      }),
+    [bcp47],
   );
 
   const lineChartRightMargin = useMemo(() => {
@@ -2537,12 +2857,38 @@ export default function DamChartPanel({
 
   const onDateInput = (e) => {
     const v = e.target.value;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(v))
-      setTradeDay(clampTradeDayIsoForMarket(v, damMarket));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
+    if (emulatorMode) {
+      if (emulatorDayByIso.has(v)) setTradeDay(v);
+      return;
+    }
+    setTradeDay(clampTradeDayIsoForMarket(v, damMarket));
   };
 
-  const goPrev = () => setTradeDay((d) => addCalendarDays(d, -1));
-  const goNext = () =>
+  const goPrev = () => {
+    if (emulatorMode && emulatorDateList.length) {
+      setTradeDay((d) => {
+        const idx = emulatorDateList.indexOf(d);
+        if (idx > 0) return emulatorDateList[idx - 1];
+        if (idx < 0) return emulatorDateList[0];
+        return d;
+      });
+      return;
+    }
+    setTradeDay((d) => addCalendarDays(d, -1));
+  };
+  const goNext = () => {
+    if (emulatorMode && emulatorDateList.length) {
+      setTradeDay((d) => {
+        const idx = emulatorDateList.indexOf(d);
+        if (idx >= 0 && idx < emulatorDateList.length - 1) {
+          return emulatorDateList[idx + 1];
+        }
+        if (idx < 0) return emulatorDateList[0];
+        return d;
+      });
+      return;
+    }
     setTradeDay((d) => {
       const next = addCalendarDays(d, 1);
       const cap =
@@ -2551,10 +2897,16 @@ export default function DamChartPanel({
           : maxTradeDayKyivIso();
       return next > cap ? cap : next;
     });
-  const goToday = () =>
+  };
+  const goToday = () => {
+    if (emulatorMode && emulatorOpenDate) {
+      setTradeDay(emulatorOpenDate);
+      return;
+    }
     setTradeDay(
       damMarket === "entsoe" ? brusselsCalendarIso() : kyivCalendarIso(),
     );
+  };
 
   const damXlsxYearList = Array.isArray(damXlsxYears) ? damXlsxYears : [];
   const damXlsxYearIdx = damXlsxYearList.indexOf(damXlsxYear);
@@ -2696,6 +3048,13 @@ export default function DamChartPanel({
       ),
     [chartRows],
   );
+  const emulatorDamPricesMissing = Boolean(
+    emulatorMode &&
+      !emulatorDayMissing &&
+      !loading &&
+      String(payload?.date || "") === tradeDay &&
+      !hasAnyDamPrice,
+  );
 
   const marketControls = (
     <div
@@ -2739,6 +3098,7 @@ export default function DamChartPanel({
         type="button"
         className="dam-date-btn"
         onClick={goPrev}
+        disabled={emulatorPrevDisabled}
         aria-label={t("damPrevDay")}
       >
         ‹
@@ -2747,7 +3107,8 @@ export default function DamChartPanel({
         className="dam-date-input"
         type="date"
         value={tradeDay}
-        max={maxTradeDay}
+        min={emulatorMode ? emulatorDateMin : undefined}
+        max={emulatorMode ? emulatorDateMax : maxTradeDay}
         onChange={onDateInput}
         aria-label={t("damDateLabel")}
       />
@@ -2755,16 +3116,28 @@ export default function DamChartPanel({
         type="button"
         className="dam-date-btn"
         onClick={goNext}
-        disabled={tradeDay >= maxTradeDay}
+        disabled={emulatorMode ? emulatorNextDisabled : tradeDay >= maxTradeDay}
         aria-label={t("damNextDay")}
       >
         ›
       </button>
+      {emulatorMode && emulatorDateList.length > 0 ? (
+        <span className="dam-date-emulator-pos" aria-live="polite">
+          {t("askoeDayPosition", {
+            current: String(Math.max(1, emulatorDayIdx + 1)),
+            total: String(emulatorDateList.length),
+          })}
+        </span>
+      ) : null}
       <button
         type="button"
         className="dam-date-btn dam-date-btn--today"
         onClick={goToday}
-        disabled={tradeDay === calendarTodayIso}
+        disabled={
+          emulatorMode
+            ? !emulatorOpenDate || tradeDay === emulatorOpenDate
+            : tradeDay === calendarTodayIso
+        }
         aria-label={t("damToday")}
       >
         {t("damToday")}
@@ -2855,6 +3228,7 @@ export default function DamChartPanel({
         type="button"
         className="dam-date-btn"
         onClick={goPrev}
+        disabled={emulatorPrevDisabled}
         aria-label={t("damPrevDay")}
       >
         ‹
@@ -2889,7 +3263,8 @@ export default function DamChartPanel({
           type="date"
           tabIndex={-1}
           value={tradeDay}
-          max={maxTradeDay}
+          min={emulatorMode ? emulatorDateMin : undefined}
+          max={emulatorMode ? emulatorDateMax : maxTradeDay}
           onChange={onDateInput}
           aria-hidden="true"
         />
@@ -2898,16 +3273,28 @@ export default function DamChartPanel({
         type="button"
         className="dam-date-btn"
         onClick={goNext}
-        disabled={tradeDay >= maxTradeDay}
+        disabled={emulatorMode ? emulatorNextDisabled : tradeDay >= maxTradeDay}
         aria-label={t("damNextDay")}
       >
         ›
       </button>
+      {emulatorMode && emulatorDateList.length > 0 ? (
+        <span className="dam-date-emulator-pos" aria-live="polite">
+          {t("askoeDayPosition", {
+            current: String(Math.max(1, emulatorDayIdx + 1)),
+            total: String(emulatorDateList.length),
+          })}
+        </span>
+      ) : null}
       <button
         type="button"
         className="dam-date-btn dam-date-btn--today"
         onClick={goToday}
-        disabled={tradeDay === calendarTodayIso}
+        disabled={
+          emulatorMode
+            ? !emulatorOpenDate || tradeDay === emulatorOpenDate
+            : tradeDay === calendarTodayIso
+        }
         aria-label={t("damToday")}
       >
         {t("damToday")}
@@ -3054,6 +3441,18 @@ export default function DamChartPanel({
         </div>
       ) : null}
 
+      {emulatorDayMissing ? (
+        <div className="dam-banner dam-banner-warn" role="status">
+          {t("askoeDayMissing")}
+        </div>
+      ) : null}
+
+      {emulatorDamPricesMissing ? (
+        <div className="dam-banner dam-banner-warn" role="status">
+          {t("askoeDamPricesMissing")}
+        </div>
+      ) : null}
+
       {effectiveHuaweiStation && huaweiHourly?.ok && huaweiHourly.empty ? (
         <div
           className="dam-banner dam-banner-info dam-banner--with-action"
@@ -3145,6 +3544,33 @@ export default function DamChartPanel({
                   "dam-date-bar--above-chart",
                 )
               : null}
+            {emulatorMode && emulatorPerfect ? (
+              <div className="askoe-emulator-summary" role="status">
+                <p>
+                  {t("askoeSummaryBattery", {
+                    kwh: fmt1.format(emulatorPerfect.capacityKwh),
+                    kw: fmt1.format(emulatorPerfect.powerKw),
+                  })}
+                </p>
+                <p>
+                  {t("askoeSummaryCharged", {
+                    kwh: fmt1.format(emulatorPerfect.chargedKwh),
+                    uah: fmtAskoeMoney.format(emulatorPerfect.spend),
+                  })}
+                </p>
+                <p>
+                  {t("askoeSummaryDischarged", {
+                    kwh: fmt1.format(emulatorPerfect.dischargedKwh),
+                    uah: fmtAskoeMoney.format(emulatorPerfect.income),
+                  })}
+                </p>
+                <p className="askoe-emulator-summary__income">
+                  {t("askoeSummaryDayIncome", {
+                    uah: fmtAskoeMoney.format(emulatorPerfect.dayIncome),
+                  })}
+                </p>
+              </div>
+            ) : null}
             <div
               className="dam-recharts-wrap dam-recharts-wrap--line-stack"
               style={{ minHeight: `calc(${h}px + 42px)` }}
@@ -3429,7 +3855,9 @@ export default function DamChartPanel({
                       isAnimationActive={false}
                     />
                   ) : null}
-                  {showDeyeExtras && damSeriesVisible.soc ? (
+                  {showDeyeExtras &&
+                  !emulatorMode &&
+                  damSeriesVisible.soc ? (
                     <Line
                       yAxisId="soc"
                       type="monotone"
@@ -3443,18 +3871,26 @@ export default function DamChartPanel({
                     />
                   ) : null}
                   {showDeyeExtras &&
-                  hasIdealOverlay &&
-                  damSeriesVisible.socIdeal ? (
+                  hasIdealPlan &&
+                  (emulatorMode || damSeriesVisible.socIdeal) ? (
                     <Line
                       yAxisId="soc"
                       type="monotone"
                       dataKey="socIdealPercent"
-                      name={t("damSeriesSocIdeal")}
+                      name={
+                        emulatorMode
+                          ? t("damSeriesSoc")
+                          : t("damSeriesSocIdeal")
+                      }
                       stroke="#60a5fa"
-                      strokeOpacity={0.35}
+                      strokeOpacity={emulatorMode ? 1 : 0.35}
                       strokeWidth={2}
-                      strokeDasharray="5 4"
-                      dot={false}
+                      strokeDasharray={emulatorMode ? undefined : "5 4"}
+                      dot={
+                        emulatorMode
+                          ? { r: 2.2, fill: "#60a5fa" }
+                          : false
+                      }
                       connectNulls
                       isAnimationActive={false}
                     />
@@ -3472,8 +3908,37 @@ export default function DamChartPanel({
                       isAnimationActive={false}
                     />
                   ) : null}
+                  {commandMarkers.length ? (
+                    <Customized
+                      component={CommandAxisDots}
+                      markers={commandMarkers}
+                      activeId={commandDotTip?.id}
+                      onHover={setCommandDotTip}
+                    />
+                  ) : null}
                 </LineChart>
               </ResponsiveContainer>
+              {commandDotTip ? (
+                <div
+                  className="dam-command-dot-tip"
+                  style={{
+                    ...barTooltipStyle,
+                    left: commandDotTip.cx,
+                    top: commandDotTip.cy,
+                  }}
+                  role="tooltip"
+                >
+                  <p
+                    className="dam-command-dot-tip__time"
+                    style={{ color: CHART.tooltipLabelColor }}
+                  >
+                    {commandDotTip.clock}
+                  </p>
+                  <p className="dam-command-dot-tip__text">
+                    {commandDotTip.text}
+                  </p>
+                </div>
+              ) : null}
               <ul className="dam-line-legend" aria-label={t("damChartHeading")}>
                 <li>
                   <button
@@ -3593,7 +4058,7 @@ export default function DamChartPanel({
                     </button>
                   </li>
                 ) : null}
-                {showDeyeExtras ? (
+                {showDeyeExtras && !emulatorMode ? (
                   <li>
                     <button
                       type="button"
@@ -3622,35 +4087,44 @@ export default function DamChartPanel({
                     </button>
                   </li>
                 ) : null}
-                {showDeyeExtras && hasIdealOverlay ? (
+                {showDeyeExtras && hasIdealPlan ? (
                   <li>
                     <button
                       type="button"
                       className={`dam-line-legend-item dam-line-legend-item--toggle ${
-                        damSeriesVisible.socIdeal
+                        emulatorMode || damSeriesVisible.socIdeal
                           ? "dam-line-legend-item--on"
                           : "dam-line-legend-item--off"
                       }`}
-                      aria-pressed={damSeriesVisible.socIdeal}
+                      aria-pressed={emulatorMode || damSeriesVisible.socIdeal}
                       aria-label={t("damLegendAriaToggleLine", {
-                        label: t("damSeriesSocIdeal"),
+                        label: emulatorMode
+                          ? t("damSeriesSoc")
+                          : t("damSeriesSocIdeal"),
                       })}
-                      onClick={() =>
+                      onClick={() => {
+                        if (emulatorMode) return;
                         setDamSeriesVisible((v) => ({
                           ...v,
                           socIdeal: !v.socIdeal,
-                        }))
-                      }
+                        }));
+                      }}
                     >
                       <i
-                        className={`dam-line-legend-swatch dam-line-legend-swatch--soc-ideal ${
-                          damSeriesVisible.socIdeal
+                        className={`dam-line-legend-swatch ${
+                          emulatorMode
+                            ? "dam-line-legend-swatch--soc"
+                            : "dam-line-legend-swatch--soc-ideal"
+                        } ${
+                          emulatorMode || damSeriesVisible.socIdeal
                             ? ""
                             : "dam-line-legend-swatch--muted"
                         }`}
                         aria-hidden
                       />
-                      {t("damSeriesSocIdeal")}
+                      {emulatorMode
+                        ? t("damSeriesSoc")
+                        : t("damSeriesSocIdeal")}
                     </button>
                   </li>
                 ) : null}

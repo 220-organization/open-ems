@@ -1,29 +1,72 @@
 import {
-  compareInvertersByAddedAtDesc,
+  compareSourceLabels,
   evPortStationNumbersForInverter,
+  newestThenAlphabetical,
   sourceMenuTextMatches,
 } from "./deyeInverterDisplay";
 
-describe("compareInvertersByAddedAtDesc", () => {
-  it("puts the newest plant first", () => {
+describe("newestThenAlphabetical", () => {
+  it("puts the 3 newest plants first, then the rest A–Z", () => {
     const rows = [
       { shortLabel: "Old", createdAt: 100 },
-      { shortLabel: "New", createdAt: 300 },
-      { shortLabel: "Mid", createdAt: 200 },
+      { shortLabel: "New", createdAt: 500 },
+      { shortLabel: "Mid", createdAt: 300 },
+      { shortLabel: "Beta", createdAt: 200 },
+      { shortLabel: "Alpha", createdAt: 400 },
     ];
-    expect(
-      rows.sort(compareInvertersByAddedAtDesc).map((r) => r.shortLabel),
-    ).toEqual(["New", "Mid", "Old"]);
+    expect(newestThenAlphabetical(rows).map((r) => r.shortLabel)).toEqual([
+      "New",
+      "Alpha",
+      "Mid",
+      "Beta",
+      "Old",
+    ]);
   });
 
-  it("keeps undated plants after dated ones", () => {
+  it("places undated plants by name after the newest block", () => {
     const rows = [
       { shortLabel: "Zebra", createdAt: null },
-      { shortLabel: "Alpha", createdAt: 10 },
+      { shortLabel: "New", createdAt: 30 },
+      { shortLabel: "Alpha", createdAt: null },
+      { shortLabel: "Mid", createdAt: 20 },
+      { shortLabel: "Old", createdAt: 10 },
     ];
-    expect(
-      rows.sort(compareInvertersByAddedAtDesc).map((r) => r.shortLabel),
-    ).toEqual(["Alpha", "Zebra"]);
+    expect(newestThenAlphabetical(rows).map((r) => r.shortLabel)).toEqual([
+      "New",
+      "Mid",
+      "Old",
+      "Alpha",
+      "Zebra",
+    ]);
+  });
+
+  it("puts fewer than 3 dated plants on top when that is all there is", () => {
+    const rows = [
+      { shortLabel: "Zebra", createdAt: null },
+      { shortLabel: "Only", createdAt: 10 },
+      { shortLabel: "Alpha", createdAt: null },
+    ];
+    expect(newestThenAlphabetical(rows).map((r) => r.shortLabel)).toEqual([
+      "Only",
+      "Alpha",
+      "Zebra",
+    ]);
+  });
+
+  it("sorts Cyrillic and Latin names with numeric order", () => {
+    expect(compareSourceLabels("Цех 2", "Цех 10")).toBeLessThan(0);
+    expect(compareSourceLabels("Alpha", "Zebra")).toBeLessThan(0);
+    const rows = [
+      { shortLabel: "Цех 10", createdAt: null },
+      { shortLabel: "Цех 2", createdAt: null },
+      { shortLabel: "As2", createdAt: null },
+    ];
+    // uk localeCompare puts Cyrillic before Latin; numeric keeps 2 before 10.
+    expect(newestThenAlphabetical(rows).map((r) => r.shortLabel)).toEqual([
+      "Цех 2",
+      "Цех 10",
+      "As2",
+    ]);
   });
 });
 

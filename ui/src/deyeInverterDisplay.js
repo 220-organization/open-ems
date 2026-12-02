@@ -81,15 +81,38 @@ export function evPortStationNumbersForInverter(deviceSn, label, clusterSns) {
   return [];
 }
 
-/** Newest Deye plant first. Missing add time stays after dated rows, then by name. */
-export function compareInvertersByAddedAtDesc(a, b) {
-  const ta = Number(a?.createdAt);
-  const tb = Number(b?.createdAt);
-  const aOk = Number.isFinite(ta) && ta > 0;
-  const bOk = Number.isFinite(tb) && tb > 0;
-  if (aOk && bOk && ta !== tb) return tb - ta;
-  if (aOk !== bOk) return aOk ? -1 : 1;
-  return String(a?.shortLabel || '').localeCompare(String(b?.shortLabel || ''));
+/** Case-insensitive, numeric-aware label order for the source menu (uk locale). */
+export function compareSourceLabels(a, b) {
+  return String(a || '').localeCompare(String(b || ''), 'uk', {
+    numeric: true,
+    sensitivity: 'base',
+  });
+}
+
+function sourceCreatedAt(row) {
+  const n = Number(row?.createdAt);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/**
+ * Up to ``newestCount`` dated plants first (newest at the top), then the rest A–Z.
+ * Undated plants stay in the alphabetical block. Each plant appears once.
+ */
+export function newestThenAlphabetical(rows, newestCount = 3) {
+  const list = Array.isArray(rows) ? [...rows] : [];
+  const dated = list
+    .filter((row) => sourceCreatedAt(row) != null)
+    .sort((a, b) => {
+      const byTime = sourceCreatedAt(b) - sourceCreatedAt(a);
+      if (byTime !== 0) return byTime;
+      return compareSourceLabels(a?.shortLabel, b?.shortLabel);
+    });
+  const top = dated.slice(0, Math.max(0, Number(newestCount) || 0));
+  const topKeys = new Set(top.map((row) => row));
+  const rest = list
+    .filter((row) => !topKeys.has(row))
+    .sort((a, b) => compareSourceLabels(a?.shortLabel, b?.shortLabel));
+  return [...top, ...rest];
 }
 
 /** Case-insensitive substring match for the source menu search box. */
