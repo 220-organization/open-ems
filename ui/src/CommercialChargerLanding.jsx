@@ -18,7 +18,7 @@ const PARTNER_WHO_KEYS = ["Installers", "Dealers", "Developers", "Fleets"];
 
 const PARTNER_TERM_KEYS = ["Prices", "Support", "Region"];
 
-const FAQ_KEYS = ["LeadTime", "Vat", "Downtime", "Ocpp", "Install", "Payment"];
+const FAQ_KEYS = ["LeadTime", "Downtime", "Ocpp", "Install", "Payment"];
 
 const BILLING_POINT_KEYS = ["Qr", "Rdn", "Reports"];
 
