@@ -15,6 +15,7 @@ from app.db import get_db
 from app.models import Note
 from app.routers import (
     admin_calendar,
+    askoe,
     b2b_proxy,
     bess_order,
     home_chargers,
@@ -456,6 +457,7 @@ app.add_middleware(
 )
 
 app.include_router(b2b_proxy.router)
+app.include_router(askoe.router)
 app.include_router(deye_proxy.router)
 app.include_router(huawei_proxy.router)
 app.include_router(ubetter_proxy.router)

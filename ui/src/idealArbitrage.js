@@ -75,6 +75,7 @@ function hourCost(price, gridKwh) {
  * @param {boolean} [input.allowExport]
  * @param {number} [input.batteryLcoePerKwh] Wear per stored kWh discharged, same unit as prices.
  * @param {(number|null)[]} [input.actualGridKwh]
+ * @param {'meanPrice' | 'none'} [input.endSocValue] Terminal SoC value. ``none`` sells leftover energy.
  * @returns {null | {
  *   hours: { socPercent: number, gridKwh: number, chargeKwh: number, dischargeKwh: number, unservedKwh: number }[],
  *   costNoBess: number,
@@ -128,7 +129,13 @@ export function computeIdealArbitrageDay(input) {
     new Int16Array(nStates).fill(-1),
   );
   // Soft terminal value so a flat price does not empty the pack (no free discharge).
+  // ``endSocValue: "none"`` leaves leftover SoC worthless so the plan sells what it stored.
+  const valueEndSoc = input.endSocValue !== "none";
   for (let s = 0; s < nStates; s++) {
+    if (!valueEndSoc) {
+      dp[HOURS][s] = 0;
+      continue;
+    }
     const usableAc =
       ((indexToSoc(s) - IDEAL_SOC_MIN) / 100) * capacityKwh * IDEAL_ETA;
     dp[HOURS][s] = -meanPrice * usableAc;
@@ -255,4 +262,123 @@ export function computeIdealArbitrageDay(input) {
     savingVsNoBess: costNoBess - costIdeal,
     savingVsActual: costActual != null ? costActual - costIdeal : null,
   };
+}
+
+function planCashflows(plan, prices) {
+  let chargedKwh = 0;
+  let dischargedKwh = 0;
+  let spend = 0;
+  let income = 0;
+  if (!plan?.hours?.length) {
+    return { chargedKwh, dischargedKwh, spend, income, dayIncome: 0 };
+  }
+  for (let h = 0; h < HOURS; h++) {
+    const hour = plan.hours[h];
+    const price =
+      prices?.[h] != null && Number.isFinite(Number(prices[h]))
+        ? Number(prices[h])
+        : 0;
+    const charge = Number(hour.chargeKwh) || 0;
+    const discharge = Number(hour.dischargeKwh) || 0;
+    chargedKwh += charge;
+    dischargedKwh += discharge;
+    spend += charge * price;
+    income += discharge * price;
+  }
+  return {
+    chargedKwh,
+    dischargedKwh,
+    spend,
+    income,
+    dayIncome: income - spend,
+  };
+}
+
+/**
+ * Smallest battery (hours of peak load) that reaches ≥99 % of the best day saving.
+ * Power = peak hourly load (min 1 kW). Export allowed; leftover SoC is worthless.
+ *
+ * @param {object} input
+ * @param {(number|null)[]} input.prices
+ * @param {(number|null)[]} input.loadKwh
+ * @param {number} [input.batteryLcoePerKwh]
+ * @returns {null | {
+ *   capacityKwh: number,
+ *   powerKw: number,
+ *   plan: object,
+ *   chargedKwh: number,
+ *   dischargedKwh: number,
+ *   spend: number,
+ *   income: number,
+ *   dayIncome: number,
+ * }}
+ */
+export function sizePerfectBattery(input) {
+  const load = Array.from({ length: HOURS }, (_, i) =>
+    Math.max(0, finiteOr(input?.loadKwh?.[i], 0)),
+  );
+  const prices = Array.from({ length: HOURS }, (_, i) => {
+    const p = input?.prices?.[i];
+    return p != null && Number.isFinite(Number(p)) ? Number(p) : null;
+  });
+  if (!prices.some((p) => p != null)) return null;
+
+  const peakLoad = Math.max(...load, 0);
+  const powerKw = Math.max(1, peakLoad);
+  const batteryLcoePerKwh = Math.max(0, finiteOr(input?.batteryLcoePerKwh, 0));
+
+  const candidates = [];
+  for (let halfHours = 1; halfHours <= 24; halfHours++) {
+    const hoursOfStorage = halfHours / 2;
+    const capacityKwh = powerKw * hoursOfStorage;
+    const plan = computeIdealArbitrageDay({
+      prices,
+      loadKwh: load,
+      pvKwh: hours(0),
+      offGrid: hours(false),
+      startSocPercent: IDEAL_SOC_MIN,
+      capacityKwh,
+      maxChargeKw: powerKw,
+      maxDischargeKw: powerKw,
+      allowExport: true,
+      batteryLcoePerKwh,
+      endSocValue: "none",
+    });
+    if (!plan) continue;
+    candidates.push({
+      capacityKwh,
+      powerKw,
+      plan,
+      saving: plan.savingVsNoBess,
+    });
+  }
+  if (!candidates.length) return null;
+
+  const bestSaving = Math.max(...candidates.map((c) => c.saving));
+  if (!(bestSaving > 1e-9)) {
+    const zero = candidates[0];
+    const cash = planCashflows(zero.plan, prices);
+    return {
+      capacityKwh: zero.capacityKwh,
+      powerKw,
+      plan: zero.plan,
+      ...cash,
+    };
+  }
+
+  const threshold = 0.99 * bestSaving;
+  const picked =
+    candidates.find((c) => c.saving + 1e-9 >= threshold) ||
+    candidates[candidates.length - 1];
+  const cash = planCashflows(picked.plan, prices);
+  return {
+    capacityKwh: picked.capacityKwh,
+    powerKw,
+    plan: picked.plan,
+    ...cash,
+  };
+}
+
+function hours(v) {
+  return Array.from({ length: HOURS }, () => v);
 }

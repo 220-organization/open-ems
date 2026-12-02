@@ -219,22 +219,27 @@ async def list_stored_events(
     device_sn: str,
     *,
     hours: int,
+    alarm_source: Optional[str] = None,
 ) -> list[dict[str, Any]]:
     sn = (device_sn or "").strip()
     if not sn:
         return []
     window_h = max(1, min(int(hours), 24 * 30))
     since = datetime.now(timezone.utc) - timedelta(hours=window_h)
+    filters = [
+        UbetterEvent.device_sn == sn,
+        or_(
+            UbetterEvent.occurred_at >= since,
+            UbetterEvent.is_current.is_(True),
+            UbetterEvent.last_seen_at >= since,
+        ),
+    ]
+    source = (alarm_source or "").strip()
+    if source:
+        filters.append(UbetterEvent.alarm_source == source)
     result = await session.execute(
         select(UbetterEvent)
-        .where(
-            UbetterEvent.device_sn == sn,
-            or_(
-                UbetterEvent.occurred_at >= since,
-                UbetterEvent.is_current.is_(True),
-                UbetterEvent.last_seen_at >= since,
-            ),
-        )
+        .where(*filters)
         .order_by(UbetterEvent.occurred_at.desc().nullslast(), UbetterEvent.last_seen_at.desc())
         .limit(100)
     )

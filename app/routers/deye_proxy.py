@@ -1724,6 +1724,11 @@ async def get_device_alerts(
         description="Deye inverter serial",
     ),
     hours: int = Query(168, ge=1, le=720),
+    kind: str = Query(
+        "",
+        max_length=16,
+        description="command returns stored commands and skips the cloud alarm fetch",
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
     """Cloud alarms plus commands this app sent to the inverter."""
@@ -1733,6 +1738,25 @@ async def get_device_alerts(
             headers=_NO_STORE_CACHE,
         )
     sn = deviceSn.strip()
+    if kind.strip() == "command":
+        try:
+            await assert_inverter_owned(sn)
+            commands = await list_deye_commands(db, sn, hours=hours)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            logger.exception("GET /api/deye/alerts — command log failed sn=%s", sn)
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return JSONResponse(
+            content={
+                "ok": True,
+                "configured": True,
+                "deviceSn": sn,
+                "total": len(commands),
+                "items": commands,
+            },
+            headers=_NO_STORE_CACHE,
+        )
     try:
         await assert_inverter_owned(sn)
         data = await fetch_device_alerts(sn, hours=hours)
