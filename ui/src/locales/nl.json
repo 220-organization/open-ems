@@ -403,7 +403,7 @@
   "gridlabStale": "verouderd",
   "gridlabAgeSeconds": "{{n}} s geleden",
   "gridlabAgeMinutes": "{{n}} min geleden",
-  "gridlabTotalsTitle": "GridLab BESS",
+  "gridlabTotalsTitle": "Custom BESS",
   "gridlabTotalsLoading": "Laden…",
   "gridlabTotalsError": "Kon GridLab-gegevens niet laden",
   "gridlabTotalsNotConfigured": "GridLab niet geconfigureerd",

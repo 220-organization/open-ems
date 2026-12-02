@@ -403,7 +403,7 @@
   "gridlabStale": "остарели",
   "gridlabAgeSeconds": "преди {{n}} с",
   "gridlabAgeMinutes": "преди {{n}} мин",
-  "gridlabTotalsTitle": "GridLab BESS",
+  "gridlabTotalsTitle": "Custom BESS",
   "gridlabTotalsLoading": "Зареждане…",
   "gridlabTotalsError": "Неуспешно зареждане на данни от GridLab",
   "gridlabTotalsNotConfigured": "GridLab не е конфигуриран",

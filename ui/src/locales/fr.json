@@ -403,7 +403,7 @@
   "gridlabStale": "périmé",
   "gridlabAgeSeconds": "il y a {{n}} s",
   "gridlabAgeMinutes": "il y a {{n}} min",
-  "gridlabTotalsTitle": "GridLab BESS",
+  "gridlabTotalsTitle": "Custom BESS",
   "gridlabTotalsLoading": "Chargement…",
   "gridlabTotalsError": "Impossible de charger les données GridLab",
   "gridlabTotalsNotConfigured": "GridLab non configuré",
