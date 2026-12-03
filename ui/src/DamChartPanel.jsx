@@ -25,10 +25,7 @@ import HuaweiTotalsPanel from "./HuaweiTotalsPanel";
 import UbetterTotalsPanel from "./UbetterTotalsPanel";
 import GridLabTotalsPanel from "./GridLabTotalsPanel";
 import DeyeTotalsPanel from "./DeyeTotalsPanel";
-import {
-  computeIdealArbitrageDay,
-  sizePerfectBattery,
-} from "./idealArbitrage";
+import { computeIdealArbitrageDay, sizePerfectBattery } from "./idealArbitrage";
 import { useKwhCalibration } from "./KwhCalibrationContext";
 import { useTheme } from "./useTheme";
 import { VYRII_EMS_LOGO_SRC } from "./vyriiEmsLogo";
@@ -1135,25 +1132,25 @@ export default function DamChartPanel({
 
   const showEnergyBars = Boolean(
     emulatorMode ||
-      effectiveInverterSn ||
-      effectiveHuaweiStation ||
-      effectiveEvPortsAcdc ||
-      effectiveUbetterDevice ||
-      effectiveGridlabDevice,
+    effectiveInverterSn ||
+    effectiveHuaweiStation ||
+    effectiveEvPortsAcdc ||
+    effectiveUbetterDevice ||
+    effectiveGridlabDevice,
   );
   const showPvLoadBars = Boolean(
     emulatorMode ||
-      effectiveInverterSn ||
-      effectiveHuaweiStation ||
-      effectiveUbetterDevice ||
-      effectiveGridlabDevice,
+    effectiveInverterSn ||
+    effectiveHuaweiStation ||
+    effectiveUbetterDevice ||
+    effectiveGridlabDevice,
   );
   const showDeyeExtras = Boolean(
     emulatorMode ||
-      ((effectiveInverterSn ||
-        effectiveUbetterDevice ||
-        effectiveGridlabDevice) &&
-        !effectiveHuaweiStation),
+    ((effectiveInverterSn ||
+      effectiveUbetterDevice ||
+      effectiveGridlabDevice) &&
+      !effectiveHuaweiStation),
   );
 
   const commandMarkerLabels = useMemo(
@@ -2680,13 +2677,7 @@ export default function DamChartPanel({
       loadKwh,
       batteryLcoePerKwh: Math.max(0, Number(batteryLcoeUahPerKwh) || 0),
     });
-  }, [
-    emulatorMode,
-    emulatorDayByIso,
-    tradeDay,
-    batteryLcoeUahPerKwh,
-    rows,
-  ]);
+  }, [emulatorMode, emulatorDayByIso, tradeDay, batteryLcoeUahPerKwh, rows]);
 
   const activeIdealPlan = emulatorPerfect?.plan || idealPlan;
 
@@ -2785,14 +2776,12 @@ export default function DamChartPanel({
 
   const showSocAxis = Boolean(
     showDeyeExtras &&
-      (damSeriesVisible.soc ||
-        (damSeriesVisible.socIdeal && hasIdealPlan) ||
-        (emulatorMode && hasIdealPlan)),
+    (damSeriesVisible.soc ||
+      (damSeriesVisible.socIdeal && hasIdealPlan) ||
+      (emulatorMode && hasIdealPlan)),
   );
 
-  const emulatorDayIdx = emulatorMode
-    ? emulatorDateList.indexOf(tradeDay)
-    : -1;
+  const emulatorDayIdx = emulatorMode ? emulatorDateList.indexOf(tradeDay) : -1;
   const emulatorPrevDisabled =
     emulatorMode && (emulatorDayIdx <= 0 || emulatorDateList.length === 0);
   const emulatorNextDisabled =
@@ -3050,10 +3039,10 @@ export default function DamChartPanel({
   );
   const emulatorDamPricesMissing = Boolean(
     emulatorMode &&
-      !emulatorDayMissing &&
-      !loading &&
-      String(payload?.date || "") === tradeDay &&
-      !hasAnyDamPrice,
+    !emulatorDayMissing &&
+    !loading &&
+    String(payload?.date || "") === tradeDay &&
+    !hasAnyDamPrice,
   );
 
   const marketControls = (
@@ -3855,9 +3844,7 @@ export default function DamChartPanel({
                       isAnimationActive={false}
                     />
                   ) : null}
-                  {showDeyeExtras &&
-                  !emulatorMode &&
-                  damSeriesVisible.soc ? (
+                  {showDeyeExtras && !emulatorMode && damSeriesVisible.soc ? (
                     <Line
                       yAxisId="soc"
                       type="monotone"
@@ -3886,11 +3873,7 @@ export default function DamChartPanel({
                       strokeOpacity={emulatorMode ? 1 : 0.35}
                       strokeWidth={2}
                       strokeDasharray={emulatorMode ? undefined : "5 4"}
-                      dot={
-                        emulatorMode
-                          ? { r: 2.2, fill: "#60a5fa" }
-                          : false
-                      }
+                      dot={emulatorMode ? { r: 2.2, fill: "#60a5fa" } : false}
                       connectNulls
                       isAnimationActive={false}
                     />
@@ -4708,7 +4691,7 @@ export default function DamChartPanel({
             apiUrl={apiUrl}
             t={t}
             getBcp47Locale={getBcp47Locale}
-            onTradeDayChange={nextIso =>
+            onTradeDayChange={(nextIso) =>
               setTradeDay(clampTradeDayIsoForMarket(nextIso, damMarket))
             }
           />

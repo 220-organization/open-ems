@@ -33,6 +33,7 @@ import RdnConsultationCallback from "./RdnConsultationCallback";
 import DeyeInverterMessengerModal from "./DeyeInverterMessengerModal";
 import PeakExportHourlyChartModal from "./PeakExportHourlyChartModal";
 import MonthlyRetailTariffChartModal from "./MonthlyRetailTariffChartModal";
+import MonthlyExportChartModal from "./MonthlyExportChartModal";
 import GridBalancingChartModal from "./GridBalancingChartModal";
 import SolarNodePopupContent from "./SolarNodePopupContent";
 import RoiStackStatistics from "./RoiStackStatistics";
@@ -809,6 +810,7 @@ function normalizeLandingExportMetricForContext(
   inverterSn,
   huaweiStationCode,
   evPortsAcdc,
+  ubetterSn = "",
 ) {
   if (!LANDING_EXPORT_METRIC_VALUES.has(metric))
     return LANDING_EXPORT_METRIC.MONTHLY_RATES;
@@ -833,7 +835,8 @@ function normalizeLandingExportMetricForContext(
     return LANDING_EXPORT_METRIC.MONTHLY_RATES;
   }
   const s = String(inverterSn || "").trim();
-  if (!s && !h && metric === LANDING_EXPORT_METRIC.LOST_SOLAR_7D) {
+  const ub = String(ubetterSn || "").trim();
+  if (!s && !h && !ub && metric === LANDING_EXPORT_METRIC.LOST_SOLAR_7D) {
     return LANDING_EXPORT_METRIC.MONTHLY_RATES;
   }
   return metric;
@@ -843,6 +846,7 @@ function readLandingExportMetricFromUrl(
   inverterSn,
   huaweiStationCode,
   evPortsAcdc,
+  ubetterSn = "",
 ) {
   try {
     const u = new URLSearchParams(window.location.search);
@@ -860,6 +864,7 @@ function readLandingExportMetricFromUrl(
       inverterSn,
       huaweiStationCode,
       evPortsAcdc,
+      ubetterSn,
     );
   } catch {
     return null;
@@ -913,6 +918,7 @@ function readStoredLandingExportMetric(inverterSn, huaweiStationCode) {
         inverterSn,
         huaweiStationCode,
         null,
+        "",
       );
       if (PERSISTED_LANDING_EXPORT_METRICS.has(metric)) {
         return metric;
@@ -1142,16 +1148,23 @@ function landingMonthlyRatesVsAvgDam(dam, retailCurrent, bcp47, isDeviceScope) {
   return { deltaPct: pct, deltaStr };
 }
 
+function landingTotalsIsDeviceRateScope(landingTotals) {
+  const s = landingTotals?.exportScope;
+  return (
+    s === "device" ||
+    s === "huawei" ||
+    s === "ubetter" ||
+    s === "ev_ports" ||
+    s === "gridlab"
+  );
+}
+
 /** Retail tariff for landing monthly-rates (device import-weighted or fleet DAM average). */
 function landingMonthlyRatesRetailFromTotals(landingTotals) {
   if (!landingTotals?.ok) return null;
   const dam = landingTotals.dam;
   if (!dam?.configured || !dam.currentMonthStart) return null;
-  const isDeviceScope =
-    landingTotals.exportScope === "device" ||
-    landingTotals.exportScope === "huawei" ||
-    landingTotals.exportScope === "ev_ports" ||
-    landingTotals.exportScope === "gridlab";
+  const isDeviceScope = landingTotalsIsDeviceRateScope(landingTotals);
   let damAvg = dam.currentAvgUahPerKwh;
   const personal = dam.currentMonthDeviceImportWeightedAvgDamUahPerKwhMtd;
   if (isDeviceScope && personal != null && Number.isFinite(Number(personal))) {
@@ -1160,6 +1173,36 @@ function landingMonthlyRatesRetailFromTotals(landingTotals) {
   const retail = landingRetailUahPerKwh(damAvg);
   if (retail == null || !Number.isFinite(retail)) return null;
   return { dam, retail, isDeviceScope };
+}
+
+/** MoM % for export-weighted DAM UAH/kWh (no retail markup). */
+function landingExportRatesMom(dam, rateCurrent, bcp47, isDeviceScope) {
+  if (rateCurrent == null || !Number.isFinite(rateCurrent)) return null;
+  let ratePrev = null;
+  if (isDeviceScope) {
+    const prevW = dam?.prevMonthDeviceExportWeightedAvgDamUahPerKwh;
+    if (prevW != null && Number.isFinite(Number(prevW))) {
+      ratePrev = Number(prevW);
+    }
+  }
+  if (ratePrev == null && dam?.prevAvgUahPerKwh != null) {
+    ratePrev = Number(dam.prevAvgUahPerKwh);
+  }
+  if (ratePrev == null || ratePrev <= 1e-6) return null;
+  const pct = ((rateCurrent - ratePrev) / ratePrev) * 100;
+  if (!Number.isFinite(pct)) return null;
+  const fmtPct = new Intl.NumberFormat(bcp47, {
+    maximumFractionDigits: 1,
+    minimumFractionDigits: 1,
+  });
+  const deltaStr = `${pct > 0 ? "+" : ""}${fmtPct.format(pct)}%`;
+  let prevMonthLabel = "";
+  const prevStart = dam.prevMonthStart;
+  if (prevStart) {
+    const [py, pm] = prevStart.split("-").map(Number);
+    prevMonthLabel = formatKyivMonthYearMmYy(py, pm);
+  }
+  return { deltaPct: pct, deltaStr, prevMonthLabel };
 }
 
 /** One-line Grid Balancing MTD for landing (under metric when an inverter is selected). */
@@ -1352,11 +1395,7 @@ function formatLandingMonthlyRatesMetric(landingTotals, bcp47, t) {
   }
   const [cy, cm] = dam.currentMonthStart.split("-").map(Number);
   const curMonth = formatKyivMonthYearMmYy(cy, cm);
-  const isDeviceScope =
-    landingTotals.exportScope === "device" ||
-    landingTotals.exportScope === "huawei" ||
-    landingTotals.exportScope === "ev_ports" ||
-    landingTotals.exportScope === "gridlab";
+  const isDeviceScope = landingTotalsIsDeviceRateScope(landingTotals);
   let damAvg = dam.currentAvgUahPerKwh;
   const personal = dam.currentMonthDeviceImportWeightedAvgDamUahPerKwhMtd;
   if (isDeviceScope && personal != null && Number.isFinite(Number(personal))) {
@@ -1388,6 +1427,78 @@ function formatLandingMonthlyRatesMetric(landingTotals, bcp47, t) {
     monthLabel: curMonth,
     rateInBox: rate,
     title: t(hintKey),
+    counterAria: t("powerFlowLandingMonthlyRatesCounterAria", {
+      month: curMonth,
+      rate,
+    }),
+    monthlyRatesMom,
+  };
+}
+
+/** Export metric: MTD export-weighted DAM UAH/kWh (same chrome as Import / monthly rates). */
+function formatLandingExportRatesMetric(landingTotals, bcp47, t) {
+  const unitSuffix = t("powerFlowLandingMonthlyRatesUnit");
+  const base = {
+    monthlyRatesLayout: true,
+    exportRatesLayout: true,
+    unitSuffix,
+    wrapClass: LANDING_MONTHLY_RATES_WRAP_CLASS,
+    counterClass: LANDING_MONTHLY_RATES_COUNTER_CLASS,
+    valueIsCurrency: true,
+  };
+  const hintFleet = t("powerFlowLandingExportRatesHintFleet");
+  const hintDevice = t("powerFlowLandingExportRatesHintDevice");
+  if (!landingTotals?.ok) {
+    return {
+      ...base,
+      monthLabel: "",
+      rateInBox: "…",
+      title: hintDevice,
+      counterAria: hintDevice,
+      monthlyRatesMom: null,
+    };
+  }
+  const dam = landingTotals.dam;
+  const fmtRate = new Intl.NumberFormat(bcp47, {
+    maximumFractionDigits: 2,
+    minimumFractionDigits: 2,
+  });
+  if (!dam?.configured || !dam.currentMonthStart) {
+    return {
+      ...base,
+      monthLabel: "",
+      rateInBox: "—",
+      title: hintDevice,
+      counterAria: hintDevice,
+      monthlyRatesMom: null,
+    };
+  }
+  const [cy, cm] = dam.currentMonthStart.split("-").map(Number);
+  const curMonth = formatKyivMonthYearMmYy(cy, cm);
+  const isDeviceScope = landingTotalsIsDeviceRateScope(landingTotals);
+  let rateNum = null;
+  if (isDeviceScope) {
+    const personal = dam.currentMonthDeviceExportWeightedAvgDamUahPerKwhMtd;
+    if (personal != null && Number.isFinite(Number(personal))) {
+      rateNum = Number(personal);
+    }
+  } else if (
+    dam.currentAvgUahPerKwh != null &&
+    Number.isFinite(Number(dam.currentAvgUahPerKwh))
+  ) {
+    rateNum = Number(dam.currentAvgUahPerKwh);
+  }
+  const rate = rateNum != null ? fmtRate.format(rateNum) : "—";
+  const monthlyRatesMom =
+    rateNum != null
+      ? landingExportRatesMom(dam, rateNum, bcp47, isDeviceScope)
+      : null;
+  const title = isDeviceScope ? hintDevice : hintFleet;
+  return {
+    ...base,
+    monthLabel: curMonth,
+    rateInBox: rate,
+    title,
     counterAria: t("powerFlowLandingMonthlyRatesCounterAria", {
       month: curMonth,
       rate,
@@ -2103,14 +2214,130 @@ function MotionDot({ pathD }) {
   );
 }
 
+function formatLandingDropdownUah(value, bcp47) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  try {
+    return new Intl.NumberFormat(bcp47, {
+      maximumFractionDigits: n >= 100 ? 0 : 1,
+      minimumFractionDigits: 0,
+    }).format(n);
+  } catch {
+    return n >= 100 ? String(Math.round(n)) : n.toFixed(1);
+  }
+}
+
+function LandingExportMetricSelect({
+  id,
+  value,
+  onChange,
+  options,
+  ariaLabel,
+  t,
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
+  const listId = useId();
+  const selected = options.find((o) => o.value === value) || options[0];
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDoc = (e) => {
+      if (!rootRef.current?.contains(e.target)) setOpen(false);
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDoc);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div
+      ref={rootRef}
+      className={`pf-landing-totals__metric-menu${open ? " pf-landing-totals__metric-menu--open" : ""}`}
+    >
+      <button
+        type="button"
+        id={id}
+        className="pf-lang-select pf-landing-totals__metric-select pf-landing-totals__metric-select--custom"
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className="pf-landing-totals__metric-select-label">
+          {selected?.label}
+        </span>
+        {selected?.uahText ? (
+          <span
+            className={`pf-landing-totals__metric-uah pf-landing-totals__metric-uah--${selected.uahTone || "neutral"}`}
+          >
+            {selected.uahText} {t("powerFlowPeakHourlyChartYAxisUah")}
+          </span>
+        ) : null}
+      </button>
+      {open ? (
+        <ul
+          id={listId}
+          className="pf-landing-totals__metric-menu-list"
+          role="listbox"
+          aria-labelledby={id}
+        >
+          {options.map((opt) => {
+            const isSelected = opt.value === value;
+            return (
+              <li key={opt.value} role="presentation">
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  className={`pf-landing-totals__metric-menu-option${
+                    isSelected
+                      ? " pf-landing-totals__metric-menu-option--selected"
+                      : ""
+                  }`}
+                  onClick={() => {
+                    onChange(opt.value);
+                    setOpen(false);
+                  }}
+                >
+                  <span className="pf-landing-totals__metric-menu-option-label">
+                    {isSelected ? "✓ " : ""}
+                    {opt.label}
+                  </span>
+                  {opt.uahText ? (
+                    <span
+                      className={`pf-landing-totals__metric-uah pf-landing-totals__metric-uah--${opt.uahTone || "neutral"}`}
+                    >
+                      {opt.uahText} {t("powerFlowPeakHourlyChartYAxisUah")}
+                    </span>
+                  ) : null}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
 function LandingExportMetricCounter({
   display,
   t,
   landingReadOnlyEss,
   showMonthlyRatesChart,
+  showMonthlyExportChart,
   showExportHourlyChart,
   landingExportMetric,
   onOpenMonthlyRates,
+  onOpenMonthlyExport,
   onOpenExportChart,
 }) {
   const { approximateNote } = useKwhCalibration();
@@ -2145,7 +2372,12 @@ function LandingExportMetricCounter({
     </div>
   );
 
-  if (landingReadOnlyEss && !showMonthlyRatesChart && !showExportHourlyChart) {
+  if (
+    landingReadOnlyEss &&
+    !showMonthlyRatesChart &&
+    !showMonthlyExportChart &&
+    !showExportHourlyChart
+  ) {
     return (
       <div
         className={display.wrapClass}
@@ -2163,12 +2395,15 @@ function LandingExportMetricCounter({
       aria-label={
         showMonthlyRatesChart
           ? t("powerFlowMonthlyRatesChartOpenAria")
-          : landingExportMetric === LANDING_EXPORT_METRIC.LOST_SOLAR_7D
-            ? t("powerFlowLostSolarHourlyChartOpenAria")
-            : t("powerFlowPeakHourlyChartOpenAria")
+          : showMonthlyExportChart
+            ? t("powerFlowMonthlyExportChartOpenAria")
+            : landingExportMetric === LANDING_EXPORT_METRIC.LOST_SOLAR_7D
+              ? t("powerFlowLostSolarHourlyChartOpenAria")
+              : t("powerFlowPeakHourlyChartOpenAria")
       }
       onClick={() => {
         if (showMonthlyRatesChart) onOpenMonthlyRates();
+        else if (showMonthlyExportChart) onOpenMonthlyExport();
         else onOpenExportChart();
       }}
     >
@@ -3568,6 +3803,7 @@ export default function PowerFlowPage({
       selInverterSn,
       selHuaweiStationCode,
       selEvPortsAcdc,
+      selUbetterSn,
     );
     if (fromUrl !== null) {
       setLandingExportMetric(fromUrl);
@@ -3592,6 +3828,7 @@ export default function PowerFlowPage({
         selInverterSn,
         selHuaweiStationCode,
         selEvPortsAcdc,
+        selUbetterSn,
       ),
     );
   }, [
@@ -3622,6 +3859,7 @@ export default function PowerFlowPage({
         selInverterSn,
         selHuaweiStationCode,
         selEvPortsAcdc,
+        selUbetterSn,
       ) != null
     )
       return;
@@ -3653,11 +3891,14 @@ export default function PowerFlowPage({
           LANDING_EXPORT_METRIC.ARBITRAGE,
         ),
       lostSolar:
-        Boolean(selInverterSn?.trim()) &&
-        landingExportMetricHasPositiveValue(
-          landingTotals,
-          LANDING_EXPORT_METRIC.LOST_SOLAR_7D,
-        ),
+        (Boolean(selInverterSn?.trim()) &&
+          landingExportMetricHasPositiveValue(
+            landingTotals,
+            LANDING_EXPORT_METRIC.LOST_SOLAR_7D,
+          )) ||
+        (Boolean(selUbetterSn?.trim()) &&
+          Boolean(landingTotals?.ok) &&
+          Number.isFinite(Number(landingTotals?.lostSolarKwhTotal))),
     };
     setLandingExportMetric(preferredLandingExportMetric(offers));
     writeStoredLandingExportMetric(
@@ -3668,6 +3909,7 @@ export default function PowerFlowPage({
   }, [
     selInverterSn,
     selHuaweiStationCode,
+    selUbetterSn,
     landingTotals,
     selEvPortsAcdc,
     readOnlyEssSelected,
@@ -3719,15 +3961,20 @@ export default function PowerFlowPage({
           LANDING_EXPORT_METRIC.ARBITRAGE,
         ),
       lostSolar:
-        Boolean(selInverterSn?.trim()) &&
-        landingExportMetricHasPositiveValue(
-          landingTotals,
-          LANDING_EXPORT_METRIC.LOST_SOLAR_7D,
-        ),
+        (Boolean(selInverterSn?.trim()) &&
+          landingExportMetricHasPositiveValue(
+            landingTotals,
+            LANDING_EXPORT_METRIC.LOST_SOLAR_7D,
+          )) ||
+        (Boolean(selUbetterSn?.trim()) &&
+          (landingTotalsLoading ||
+            (Boolean(landingTotals?.ok) &&
+              Number.isFinite(Number(landingTotals?.lostSolarKwhTotal))))),
     };
   }, [
     selEvPortsAcdc,
     selInverterSn,
+    selUbetterSn,
     landingTotals,
     landingTotalsLoading,
     readOnlyEssSelected,
@@ -3763,6 +4010,7 @@ export default function PowerFlowPage({
   ]);
 
   const [exportHourlyChartOpen, setExportHourlyChartOpen] = useState(false);
+  const [monthlyExportChartOpen, setMonthlyExportChartOpen] = useState(false);
   const [monthlyRatesChartOpen, setMonthlyRatesChartOpen] = useState(false);
   const [gridBalancingChartOpen, setGridBalancingChartOpen] = useState(false);
   const exportHourlyScope = useMemo(() => {
@@ -3786,9 +4034,11 @@ export default function PowerFlowPage({
   const lostSolarHourlyBarsUrl = useMemo(() => {
     const q = new URLSearchParams({ days: "7" });
     const sn = selInverterSn?.trim();
+    const ub = selUbetterSn?.trim();
     if (sn) q.set("deviceSn", sn);
+    else if (ub) q.set("ubetterSn", ub);
     return apiUrl(`/api/power-flow/lost-solar-hourly-bars?${q}`);
-  }, [selInverterSn]);
+  }, [selInverterSn, selUbetterSn]);
   const peakHourlyChartFetchUrl = useMemo(
     () =>
       landingExportMetric === LANDING_EXPORT_METRIC.LOST_SOLAR_7D
@@ -3815,14 +4065,28 @@ export default function PowerFlowPage({
     selGridlabDeviceId,
     selEvPortsAcdc,
   ]);
+  const monthlyExportChartFetchUrl = useMemo(() => {
+    const q = new URLSearchParams({ months: "12" });
+    const sn = selInverterSn?.trim();
+    const hw = selHuaweiStationCode?.trim();
+    const ub = selUbetterSn?.trim();
+    const gl = selGridlabDeviceId?.trim();
+    if (sn) q.set("deviceSn", sn);
+    else if (hw) q.set("huaweiStationCode", hw);
+    else if (ub) q.set("ubetterSn", ub);
+    else if (gl) q.set("gridlabDeviceId", gl);
+    return apiUrl(`/api/power-flow/monthly-export-bars?${q}`);
+  }, [selInverterSn, selHuaweiStationCode, selUbetterSn, selGridlabDeviceId]);
   const gridBalancingChartFetchUrl = useMemo(() => {
     const q = new URLSearchParams({ months: "12" });
     const sn = selInverterSn?.trim();
     const hw = selHuaweiStationCode?.trim();
+    const ub = selUbetterSn?.trim();
     if (sn) q.set("deviceSn", sn);
     else if (hw) q.set("huaweiStationCode", hw);
+    else if (ub) q.set("ubetterSn", ub);
     return apiUrl(`/api/power-flow/monthly-grid-balancing-bars?${q}`);
-  }, [selInverterSn, selHuaweiStationCode]);
+  }, [selInverterSn, selHuaweiStationCode, selUbetterSn]);
   const peakHourlyChartKind =
     landingExportMetric === LANDING_EXPORT_METRIC.LOST_SOLAR_7D
       ? "lostSolar"
@@ -7634,9 +7898,7 @@ export default function PowerFlowPage({
     inverterMenuGroups.push({
       key: "emulator",
       label: null,
-      items: [
-        menuItem(`${ESS_PREFIX_EMULATOR}askoe`, t("essEmulator")),
-      ],
+      items: [menuItem(`${ESS_PREFIX_EMULATOR}askoe`, t("essEmulator"))],
     });
     if (
       gridlabRows.configured &&
@@ -8858,12 +9120,16 @@ export default function PowerFlowPage({
                   const landingExportMetricUi = (() => {
                     const m = landingExportMetric;
                     const offers = landingExportMetricOffers;
+                    const lostSolarAllowedOnReadOnly =
+                      Boolean(selUbetterSn?.trim()) &&
+                      m === LANDING_EXPORT_METRIC.LOST_SOLAR_7D;
                     if (
                       (readOnlyEssSelected || landingEvPortsEss) &&
                       (m === LANDING_EXPORT_METRIC.PEAK ||
                         m === LANDING_EXPORT_METRIC.MANUAL ||
                         m === LANDING_EXPORT_METRIC.ARBITRAGE ||
-                        m === LANDING_EXPORT_METRIC.LOST_SOLAR_7D)
+                        (m === LANDING_EXPORT_METRIC.LOST_SOLAR_7D &&
+                          !lostSolarAllowedOnReadOnly))
                     ) {
                       return preferredLandingExportMetric(offers);
                     }
@@ -8910,20 +9176,30 @@ export default function PowerFlowPage({
                   const showMonthlyRatesChart =
                     landingExportMetricUi ===
                     LANDING_EXPORT_METRIC.MONTHLY_RATES;
+                  const showMonthlyExportChart =
+                    !showGridBalancingChart &&
+                    !showMonthlyRatesChart &&
+                    landingExportMetricUi === LANDING_EXPORT_METRIC.TOTAL &&
+                    !landingEvPortsEss &&
+                    (Boolean(selInverterSn) ||
+                      Boolean(selHuaweiStationCode) ||
+                      Boolean(selUbetterSn) ||
+                      Boolean(selGridlabDeviceId) ||
+                      !readOnlyEssSelected);
                   const showExportHourlyChart =
                     !showGridBalancingChart &&
                     !showMonthlyRatesChart &&
-                    ((!readOnlyEssSelected &&
-                      (landingExportMetricUi === LANDING_EXPORT_METRIC.PEAK ||
-                        landingExportMetricUi ===
-                          LANDING_EXPORT_METRIC.MANUAL ||
-                        landingExportMetricUi === LANDING_EXPORT_METRIC.TOTAL ||
-                        landingExportMetricUi ===
-                          LANDING_EXPORT_METRIC.ARBITRAGE ||
-                        landingExportMetricUi ===
-                          LANDING_EXPORT_METRIC.LOST_SOLAR_7D)) ||
-                      (Boolean(selGridlabDeviceId) &&
-                        landingExportMetricUi === LANDING_EXPORT_METRIC.TOTAL));
+                    !showMonthlyExportChart &&
+                    ((landingExportMetricUi ===
+                      LANDING_EXPORT_METRIC.LOST_SOLAR_7D &&
+                      (Boolean(selInverterSn?.trim()) ||
+                        Boolean(selUbetterSn?.trim()))) ||
+                      (!readOnlyEssSelected &&
+                        (landingExportMetricUi === LANDING_EXPORT_METRIC.PEAK ||
+                          landingExportMetricUi ===
+                            LANDING_EXPORT_METRIC.MANUAL ||
+                          landingExportMetricUi ===
+                            LANDING_EXPORT_METRIC.ARBITRAGE)));
 
                   const sourceSelected = Boolean(
                     selInverterSn ||
@@ -8962,12 +9238,97 @@ export default function PowerFlowPage({
                             bcp47,
                             t,
                           )
-                        : ltd
-                          ? (() => {
-                              if (
-                                landingExportMetricUi ===
-                                LANDING_EXPORT_METRIC.TOTAL
-                              ) {
+                        : landingExportMetricUi === LANDING_EXPORT_METRIC.TOTAL
+                          ? formatLandingExportRatesMetric(
+                              landingTotals,
+                              bcp47,
+                              t,
+                            )
+                          : ltd
+                            ? (() => {
+                                if (
+                                  landingExportMetricUi ===
+                                  LANDING_EXPORT_METRIC.PEAK
+                                ) {
+                                  const p = ltd.peakDam;
+                                  return {
+                                    text: p ? p.exportText : "—",
+                                    title: landingTotalsScopeFleet
+                                      ? t(
+                                          "powerFlowLandingPeakDamSessionHintFleet",
+                                        )
+                                      : t("powerFlowLandingPeakDamSessionHint"),
+                                    wrapClass: `pf-landing-totals__counter-wrap${p ? " pf-landing-totals__counter-wrap--peak-dam" : ""}`,
+                                    counterClass: `pf-landing-totals__counter${p ? " pf-landing-totals__counter--peak-dam" : ""}`,
+                                    valueIsCurrency: false,
+                                  };
+                                }
+                                if (
+                                  landingExportMetricUi ===
+                                  LANDING_EXPORT_METRIC.MANUAL
+                                ) {
+                                  const m = ltd.manualDischarge;
+                                  return {
+                                    text: m ? m.exportText : "—",
+                                    title: landingTotalsScopeFleet
+                                      ? t(
+                                          "powerFlowLandingManualDischargeHintFleet",
+                                        )
+                                      : t(
+                                          "powerFlowLandingManualDischargeHint",
+                                        ),
+                                    wrapClass: `pf-landing-totals__counter-wrap${m ? " pf-landing-totals__counter-wrap--manual-discharge" : ""}`,
+                                    counterClass: `pf-landing-totals__counter${m ? " pf-landing-totals__counter--manual-discharge" : ""}`,
+                                    valueIsCurrency: false,
+                                  };
+                                }
+                                if (
+                                  landingExportMetricUi ===
+                                  LANDING_EXPORT_METRIC.ARBITRAGE
+                                ) {
+                                  const a = ltd.arbitrage;
+                                  return {
+                                    text: a ? a.revenueText : "—",
+                                    title: landingTotalsScopeFleet
+                                      ? t("powerFlowLandingArbitrageHintFleet")
+                                      : t("powerFlowLandingArbitrageHint"),
+                                    wrapClass: `pf-landing-totals__counter-wrap${a ? " pf-landing-totals__counter-wrap--arbitrage" : ""}`,
+                                    counterClass: `pf-landing-totals__counter${a ? " pf-landing-totals__counter--arbitrage" : ""}`,
+                                    valueIsCurrency: true,
+                                    arbitrageMom: a?.mom ?? null,
+                                  };
+                                }
+                                if (
+                                  landingExportMetricUi ===
+                                  LANDING_EXPORT_METRIC.LOST_SOLAR_7D
+                                ) {
+                                  const ls = landingTotals?.lostSolarKwhTotal;
+                                  const lsNum = ls != null ? Number(ls) : null;
+                                  const fmtLs = new Intl.NumberFormat(bcp47, {
+                                    maximumFractionDigits: 1,
+                                    minimumFractionDigits: 0,
+                                  });
+                                  return {
+                                    text:
+                                      lsNum != null &&
+                                      Number.isFinite(lsNum) &&
+                                      lsNum > 0
+                                        ? fmtLs.format(lsNum)
+                                        : "—",
+                                    title: landingTotalsScopeFleet
+                                      ? t(
+                                          "powerFlowLandingExportMetricLostSolar7dHintFleet",
+                                        )
+                                      : t(
+                                          "powerFlowLandingExportMetricLostSolar7dHint",
+                                        ),
+                                    wrapClass:
+                                      "pf-landing-totals__counter-wrap pf-landing-totals__counter-wrap--lost-solar",
+                                    counterClass:
+                                      "pf-landing-totals__counter pf-landing-totals__counter--lost-solar",
+                                    valueIsCurrency: false,
+                                  };
+                                }
                                 return {
                                   text: formatLandingTotalExportSamplesKwh(
                                     landingTotals.totalExportKwh,
@@ -8980,102 +9341,8 @@ export default function PowerFlowPage({
                                   counterClass: "pf-landing-totals__counter",
                                   valueIsCurrency: false,
                                 };
-                              }
-                              if (
-                                landingExportMetricUi ===
-                                LANDING_EXPORT_METRIC.PEAK
-                              ) {
-                                const p = ltd.peakDam;
-                                return {
-                                  text: p ? p.exportText : "—",
-                                  title: landingTotalsScopeFleet
-                                    ? t(
-                                        "powerFlowLandingPeakDamSessionHintFleet",
-                                      )
-                                    : t("powerFlowLandingPeakDamSessionHint"),
-                                  wrapClass: `pf-landing-totals__counter-wrap${p ? " pf-landing-totals__counter-wrap--peak-dam" : ""}`,
-                                  counterClass: `pf-landing-totals__counter${p ? " pf-landing-totals__counter--peak-dam" : ""}`,
-                                  valueIsCurrency: false,
-                                };
-                              }
-                              if (
-                                landingExportMetricUi ===
-                                LANDING_EXPORT_METRIC.MANUAL
-                              ) {
-                                const m = ltd.manualDischarge;
-                                return {
-                                  text: m ? m.exportText : "—",
-                                  title: landingTotalsScopeFleet
-                                    ? t(
-                                        "powerFlowLandingManualDischargeHintFleet",
-                                      )
-                                    : t("powerFlowLandingManualDischargeHint"),
-                                  wrapClass: `pf-landing-totals__counter-wrap${m ? " pf-landing-totals__counter-wrap--manual-discharge" : ""}`,
-                                  counterClass: `pf-landing-totals__counter${m ? " pf-landing-totals__counter--manual-discharge" : ""}`,
-                                  valueIsCurrency: false,
-                                };
-                              }
-                              if (
-                                landingExportMetricUi ===
-                                LANDING_EXPORT_METRIC.ARBITRAGE
-                              ) {
-                                const a = ltd.arbitrage;
-                                return {
-                                  text: a ? a.revenueText : "—",
-                                  title: landingTotalsScopeFleet
-                                    ? t("powerFlowLandingArbitrageHintFleet")
-                                    : t("powerFlowLandingArbitrageHint"),
-                                  wrapClass: `pf-landing-totals__counter-wrap${a ? " pf-landing-totals__counter-wrap--arbitrage" : ""}`,
-                                  counterClass: `pf-landing-totals__counter${a ? " pf-landing-totals__counter--arbitrage" : ""}`,
-                                  valueIsCurrency: true,
-                                  arbitrageMom: a?.mom ?? null,
-                                };
-                              }
-                              if (
-                                landingExportMetricUi ===
-                                LANDING_EXPORT_METRIC.LOST_SOLAR_7D
-                              ) {
-                                const ls = landingTotals?.lostSolarKwhTotal;
-                                const lsNum = ls != null ? Number(ls) : null;
-                                const fmtLs = new Intl.NumberFormat(bcp47, {
-                                  maximumFractionDigits: 1,
-                                  minimumFractionDigits: 0,
-                                });
-                                return {
-                                  text:
-                                    lsNum != null &&
-                                    Number.isFinite(lsNum) &&
-                                    lsNum > 0
-                                      ? fmtLs.format(lsNum)
-                                      : "—",
-                                  title: landingTotalsScopeFleet
-                                    ? t(
-                                        "powerFlowLandingExportMetricLostSolar7dHintFleet",
-                                      )
-                                    : t(
-                                        "powerFlowLandingExportMetricLostSolar7dHint",
-                                      ),
-                                  wrapClass:
-                                    "pf-landing-totals__counter-wrap pf-landing-totals__counter-wrap--lost-solar",
-                                  counterClass:
-                                    "pf-landing-totals__counter pf-landing-totals__counter--lost-solar",
-                                  valueIsCurrency: false,
-                                };
-                              }
-                              return {
-                                text: formatLandingTotalExportSamplesKwh(
-                                  landingTotals.totalExportKwh,
-                                  bcp47,
-                                ),
-                                title: landingTotalsScopeFleet
-                                  ? t("powerFlowLandingExportTotalHintFleet")
-                                  : t("powerFlowLandingExportTotalHint"),
-                                wrapClass: "pf-landing-totals__counter-wrap",
-                                counterClass: "pf-landing-totals__counter",
-                                valueIsCurrency: false,
-                              };
-                            })()
-                          : null;
+                              })()
+                            : null;
 
                   if (listPending) {
                     return (
@@ -9112,13 +9379,12 @@ export default function PowerFlowPage({
                             className="pf-landing-totals__metric-row"
                             title={inverterMetricDisplay?.title ?? undefined}
                           >
-                            <select
+                            <LandingExportMetricSelect
                               id="pf-landing-export-metric"
-                              className="pf-lang-select pf-landing-totals__metric-select"
-                              aria-label={t("powerFlowLandingExportMetricAria")}
+                              ariaLabel={t("powerFlowLandingExportMetricAria")}
                               value={landingExportMetricUi}
-                              onChange={(e) => {
-                                const v = e.target.value;
+                              t={t}
+                              onChange={(v) => {
                                 setLandingExportMetric(v);
                                 writeStoredLandingExportMetric(
                                   selInverterSn,
@@ -9126,57 +9392,103 @@ export default function PowerFlowPage({
                                   v,
                                 );
                               }}
-                            >
-                              <option
-                                value={LANDING_EXPORT_METRIC.MONTHLY_RATES}
-                              >
-                                {t("powerFlowLandingExportMetricMonthlyRates")}
-                              </option>
-                              {landingExportMetricOffers.gridBalancing ? (
-                                <option
-                                  value={LANDING_EXPORT_METRIC.GRID_BALANCING}
-                                >
-                                  {t(
-                                    "powerFlowLandingExportMetricGridBalancing",
-                                  )}
-                                </option>
-                              ) : null}
-                              {readOnlyEssSelected ||
-                              landingEvPortsEss ||
-                              !landingExportMetricOffers.peak ? null : (
-                                <option value={LANDING_EXPORT_METRIC.PEAK}>
-                                  {t("powerFlowLandingExportMetricPeak")}
-                                </option>
-                              )}
-                              {readOnlyEssSelected ||
-                              landingEvPortsEss ||
-                              !landingExportMetricOffers.manual ? null : (
-                                <option value={LANDING_EXPORT_METRIC.MANUAL}>
-                                  {t("powerFlowLandingExportMetricManual")}
-                                </option>
-                              )}
-                              {landingExportMetricOffers.total ? (
-                                <option value={LANDING_EXPORT_METRIC.TOTAL}>
-                                  {t("powerFlowLandingExportMetricTotal")}
-                                </option>
-                              ) : null}
-                              {readOnlyEssSelected ||
-                              landingEvPortsEss ||
-                              !landingExportMetricOffers.lostSolar ? null : (
-                                <option
-                                  value={LANDING_EXPORT_METRIC.LOST_SOLAR_7D}
-                                >
-                                  {t("powerFlowLandingExportMetricLostSolar7d")}
-                                </option>
-                              )}
-                              {readOnlyEssSelected ||
-                              landingEvPortsEss ||
-                              !landingExportMetricOffers.arbitrage ? null : (
-                                <option value={LANDING_EXPORT_METRIC.ARBITRAGE}>
-                                  {t("powerFlowLandingExportMetricArbitrage")}
-                                </option>
-                              )}
-                            </select>
+                              options={[
+                                {
+                                  value: LANDING_EXPORT_METRIC.MONTHLY_RATES,
+                                  label: t(
+                                    "powerFlowLandingExportMetricMonthlyRates",
+                                  ),
+                                  uahText: formatLandingDropdownUah(
+                                    landingTotals?.totalImportCostUah,
+                                    bcp47,
+                                  ),
+                                  uahTone: "import",
+                                },
+                                ...(landingExportMetricOffers.total
+                                  ? [
+                                      {
+                                        value: LANDING_EXPORT_METRIC.TOTAL,
+                                        label: t(
+                                          "powerFlowLandingExportMetricTotal",
+                                        ),
+                                        uahText: formatLandingDropdownUah(
+                                          landingTotals?.totalExportRevenueUah,
+                                          bcp47,
+                                        ),
+                                        uahTone: "export",
+                                      },
+                                    ]
+                                  : []),
+                                ...(!(
+                                  landingEvPortsEss ||
+                                  !landingExportMetricOffers.lostSolar ||
+                                  (readOnlyEssSelected && !selUbetterSn?.trim())
+                                )
+                                  ? [
+                                      {
+                                        value:
+                                          LANDING_EXPORT_METRIC.LOST_SOLAR_7D,
+                                        label: t(
+                                          "powerFlowLandingExportMetricLostSolar7d",
+                                        ),
+                                      },
+                                    ]
+                                  : []),
+                                ...(landingExportMetricOffers.gridBalancing
+                                  ? [
+                                      {
+                                        value:
+                                          LANDING_EXPORT_METRIC.GRID_BALANCING,
+                                        label: t(
+                                          "powerFlowLandingExportMetricGridBalancing",
+                                        ),
+                                      },
+                                    ]
+                                  : []),
+                                ...(!(
+                                  readOnlyEssSelected ||
+                                  landingEvPortsEss ||
+                                  !landingExportMetricOffers.peak
+                                )
+                                  ? [
+                                      {
+                                        value: LANDING_EXPORT_METRIC.PEAK,
+                                        label: t(
+                                          "powerFlowLandingExportMetricPeak",
+                                        ),
+                                      },
+                                    ]
+                                  : []),
+                                ...(!(
+                                  readOnlyEssSelected ||
+                                  landingEvPortsEss ||
+                                  !landingExportMetricOffers.manual
+                                )
+                                  ? [
+                                      {
+                                        value: LANDING_EXPORT_METRIC.MANUAL,
+                                        label: t(
+                                          "powerFlowLandingExportMetricManual",
+                                        ),
+                                      },
+                                    ]
+                                  : []),
+                                ...(!(
+                                  readOnlyEssSelected ||
+                                  landingEvPortsEss ||
+                                  !landingExportMetricOffers.arbitrage
+                                )
+                                  ? [
+                                      {
+                                        value: LANDING_EXPORT_METRIC.ARBITRAGE,
+                                        label: t(
+                                          "powerFlowLandingExportMetricArbitrage",
+                                        ),
+                                      },
+                                    ]
+                                  : []),
+                              ]}
+                            />
                             {inverterMetricDisplay ? (
                               <div
                                 className={
@@ -9199,6 +9511,7 @@ export default function PowerFlowPage({
                                         readOnlyEssSelected || landingEvPortsEss
                                       ) ||
                                       showGridBalancingChart ||
+                                      showMonthlyExportChart ||
                                       showExportHourlyChart
                                     }
                                     chartAria={t(
@@ -9217,14 +9530,27 @@ export default function PowerFlowPage({
                                         readOnlyEssSelected || landingEvPortsEss
                                       ) ||
                                       showMonthlyRatesChart ||
+                                      showMonthlyExportChart ||
                                       showExportHourlyChart
                                     }
-                                    chartAria={t(
-                                      "powerFlowMonthlyRatesChartOpenAria",
-                                    )}
-                                    onChartOpen={() =>
-                                      setMonthlyRatesChartOpen(true)
+                                    chartAria={
+                                      inverterMetricDisplay.exportRatesLayout
+                                        ? t(
+                                            "powerFlowMonthlyExportChartOpenAria",
+                                          )
+                                        : t(
+                                            "powerFlowMonthlyRatesChartOpenAria",
+                                          )
                                     }
+                                    onChartOpen={() => {
+                                      if (
+                                        inverterMetricDisplay.exportRatesLayout
+                                      ) {
+                                        setMonthlyExportChartOpen(true);
+                                      } else {
+                                        setMonthlyRatesChartOpen(true);
+                                      }
+                                    }}
                                   />
                                 ) : (
                                   <LandingExportMetricCounter
@@ -9234,12 +9560,18 @@ export default function PowerFlowPage({
                                     showMonthlyRatesChart={
                                       showMonthlyRatesChart
                                     }
+                                    showMonthlyExportChart={
+                                      showMonthlyExportChart
+                                    }
                                     showExportHourlyChart={
                                       showExportHourlyChart
                                     }
                                     landingExportMetric={landingExportMetric}
                                     onOpenMonthlyRates={() =>
                                       setMonthlyRatesChartOpen(true)
+                                    }
+                                    onOpenMonthlyExport={() =>
+                                      setMonthlyExportChartOpen(true)
                                     }
                                     onOpenExportChart={() =>
                                       setExportHourlyChartOpen(true)
@@ -9278,13 +9610,6 @@ export default function PowerFlowPage({
                             )}
                           </div>
                         </div>
-                        {inverterMetricDisplay &&
-                        !inverterMetricDisplay.valueIsCurrency ? (
-                          <p className="pf-landing-totals__approx-note">
-                            <span aria-hidden="true">*</span>{" "}
-                            {t("kwhCalibrationPrecisionNote")}
-                          </p>
-                        ) : null}
                         {sourceSelected ? (
                           <>
                             {landingExportMetricUi ===
@@ -10833,6 +11158,14 @@ export default function PowerFlowPage({
             landingExportMetric === LANDING_EXPORT_METRIC.ARBITRAGE
           }
           t={t}
+        />
+        <MonthlyExportChartModal
+          open={monthlyExportChartOpen}
+          onClose={() => setMonthlyExportChartOpen(false)}
+          fetchUrl={monthlyExportChartFetchUrl}
+          bcp47={bcp47}
+          t={t}
+          isDark={isDark}
         />
         <MonthlyRetailTariffChartModal
           open={monthlyRatesChartOpen}

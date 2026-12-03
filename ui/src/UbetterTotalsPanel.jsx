@@ -1,88 +1,95 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import KwhDisplay from './KwhDisplay';
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import KwhDisplay from "./KwhDisplay";
 
 /**
  * Day / Month / Year energy totals for Ubetter:
  * Open EMS samples (consumption / PV / import) + Ubetter Cloud charge/discharge.
  */
 
-const TABS = ['day', 'month', 'year'];
+const TABS = ["day", "month", "year"];
 
 const BAR_COLORS = {
-  pv: '#4ade80',
-  cons: '#fb923c',
-  import: '#60a5fa',
-  charge: '#60a5fa',
-  discharge: '#4ade80',
+  pv: "#4ade80",
+  cons: "#fb923c",
+  import: "#60a5fa",
+  charge: "#60a5fa",
+  discharge: "#4ade80",
 };
 
 const TAB_LABEL_FALLBACK = {
-  day: 'Day',
-  month: 'Month',
-  year: 'Year',
+  day: "Day",
+  month: "Month",
+  year: "Year",
 };
 
 function kwhFmt(bcp47) {
   try {
-    return new Intl.NumberFormat(bcp47, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return new Intl.NumberFormat(bcp47, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
   } catch {
-    return new Intl.NumberFormat('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return new Intl.NumberFormat("en-GB", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
   }
 }
 
 function shiftByPeriod(isoDate, period, delta) {
-  const raw = String(isoDate || '').trim();
+  const raw = String(isoDate || "").trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
   const d = new Date(`${raw}T00:00:00Z`);
   if (Number.isNaN(d.getTime())) return raw;
-  if (period === 'month') d.setUTCMonth(d.getUTCMonth() + delta);
-  else if (period === 'year') d.setUTCFullYear(d.getUTCFullYear() + delta);
+  if (period === "month") d.setUTCMonth(d.getUTCMonth() + delta);
+  else if (period === "year") d.setUTCFullYear(d.getUTCFullYear() + delta);
   else d.setUTCDate(d.getUTCDate() + delta);
   const y = d.getUTCFullYear();
-  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(d.getUTCDate()).padStart(2, '0');
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
 
 function monthValueFromIso(isoDate) {
-  const raw = String(isoDate || '').trim();
-  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw.slice(0, 7) : '';
+  const raw = String(isoDate || "").trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw.slice(0, 7) : "";
 }
 
 function yearValueFromIso(isoDate) {
-  const raw = String(isoDate || '').trim();
-  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw.slice(0, 4) : '';
+  const raw = String(isoDate || "").trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw.slice(0, 4) : "";
 }
 
 function todayLocalIso() {
   const d = new Date();
   const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
 
 function clampToToday(isoDate, period) {
-  const raw = String(isoDate || '').trim();
+  const raw = String(isoDate || "").trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
   const today = todayLocalIso();
-  if (period === 'day') return raw > today ? today : raw;
-  if (period === 'month') return raw.slice(0, 7) > today.slice(0, 7) ? today : raw;
+  if (period === "day") return raw > today ? today : raw;
+  if (period === "month")
+    return raw.slice(0, 7) > today.slice(0, 7) ? today : raw;
   return raw.slice(0, 4) > today.slice(0, 4) ? today : raw;
 }
 
 function isAtOrAfterToday(isoDate, period) {
-  const raw = String(isoDate || '').trim();
+  const raw = String(isoDate || "").trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return false;
   const today = todayLocalIso();
-  if (period === 'day') return raw >= today;
-  if (period === 'month') return raw.slice(0, 7) >= today.slice(0, 7);
+  if (period === "day") return raw >= today;
+  if (period === "month") return raw.slice(0, 7) >= today.slice(0, 7);
   return raw.slice(0, 4) >= today.slice(0, 4);
 }
 
 function getApiPeriod(tab) {
-  if (tab === 'month' || tab === 'year') return tab;
-  return 'day';
+  if (tab === "month" || tab === "year") return tab;
+  return "day";
 }
 
 function finiteKwh(value) {
@@ -94,8 +101,14 @@ function originPercents(triple) {
   const pvKwh = triple?.generationKwh ?? null;
   const gridKwh = triple?.importKwh ?? null;
   const consumptionBase = consKwh != null && consKwh > 0 ? consKwh : null;
-  const pvPctRaw = consumptionBase != null && pvKwh != null ? (pvKwh / consumptionBase) * 100 : null;
-  const gridPctRaw = consumptionBase != null && gridKwh != null ? (gridKwh / consumptionBase) * 100 : null;
+  const pvPctRaw =
+    consumptionBase != null && pvKwh != null
+      ? (pvKwh / consumptionBase) * 100
+      : null;
+  const gridPctRaw =
+    consumptionBase != null && gridKwh != null
+      ? (gridKwh / consumptionBase) * 100
+      : null;
   return {
     consKwh,
     pvKwh,
@@ -108,7 +121,9 @@ function originPercents(triple) {
 }
 
 function ProgressBar({ percent, color }) {
-  const pct = Number.isFinite(Number(percent)) ? Math.max(0, Math.min(100, Number(percent))) : 0;
+  const pct = Number.isFinite(Number(percent))
+    ? Math.max(0, Math.min(100, Number(percent)))
+    : 0;
   return (
     <div className="hw-totals__bar-track">
       <div
@@ -125,7 +140,7 @@ function OriginBlock({ title, children, defaultOpen = false }) {
     <details
       className="hw-totals__origin"
       open={open}
-      onToggle={event => setOpen(event.currentTarget.open)}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary className="hw-totals__origin-title">
         <span className="hw-totals__origin-title-text">{title}</span>
@@ -135,21 +150,34 @@ function OriginBlock({ title, children, defaultOpen = false }) {
   );
 }
 
-function MetricRow({ label, value, unit, color, percent, fmt, isBase = false, exact = false }) {
-  let percentText = '';
+function MetricRow({
+  label,
+  value,
+  unit,
+  color,
+  percent,
+  fmt,
+  isBase = false,
+  exact = false,
+}) {
+  let percentText = "";
   if (percent != null && Number.isFinite(Number(percent))) {
     const raw = Number(percent);
-    if (!isBase && raw >= 100) percentText = '(< 100%)';
+    if (!isBase && raw >= 100) percentText = "(< 100%)";
     else percentText = `(${fmt.format(Math.max(0, raw))}%)`;
   }
   return (
     <div className="hw-totals__row">
       <div className="hw-totals__row-header">
-        <span className="hw-totals__swatch" style={{ background: color }} aria-hidden="true" />
+        <span
+          className="hw-totals__swatch"
+          style={{ background: color }}
+          aria-hidden="true"
+        />
         <span className="hw-totals__label">{label}</span>
         <span className="hw-totals__value">
           <KwhDisplay value={value} fmt={fmt} unit={unit} exact={exact} />
-          {percentText ? ` ${percentText}` : ''}
+          {percentText ? ` ${percentText}` : ""}
         </span>
       </div>
       {value != null && percent != null && Number.isFinite(Number(percent)) ? (
@@ -164,7 +192,7 @@ function OpenEmsMetrics({ stats, fmt, t }) {
     <div className="hw-totals__metrics">
       {stats.consKwh != null ? (
         <MetricRow
-          label={t('huaweiTotalsCons')}
+          label={t("huaweiTotalsCons")}
           value={stats.consKwh}
           unit="kWh"
           color={BAR_COLORS.cons}
@@ -174,7 +202,7 @@ function OpenEmsMetrics({ stats, fmt, t }) {
       ) : null}
       {stats.pvKwh != null ? (
         <MetricRow
-          label={t('huaweiTotalsPvGen')}
+          label={t("huaweiTotalsPvGen")}
           value={stats.pvKwh}
           unit="kWh"
           color={BAR_COLORS.pv}
@@ -184,7 +212,7 @@ function OpenEmsMetrics({ stats, fmt, t }) {
       ) : null}
       {stats.gridKwh != null ? (
         <MetricRow
-          label={t('huaweiTotalsGridImport')}
+          label={t("huaweiTotalsGridImport")}
           value={stats.gridKwh}
           unit="kWh"
           color={BAR_COLORS.import}
@@ -192,22 +220,21 @@ function OpenEmsMetrics({ stats, fmt, t }) {
           fmt={fmt}
         />
       ) : null}
-      <p className="hw-totals__approx-note">
-        <span aria-hidden="true">*</span> {t('kwhCalibrationPrecisionNote')}
-      </p>
     </div>
   );
 }
 
 function CloudMetrics({ chargeKwh, dischargeKwh, fmt, t }) {
   const base = Math.max(chargeKwh || 0, dischargeKwh || 0) || null;
-  const chargePct = base != null && chargeKwh != null ? (chargeKwh / base) * 100 : null;
-  const dischargePct = base != null && dischargeKwh != null ? (dischargeKwh / base) * 100 : null;
+  const chargePct =
+    base != null && chargeKwh != null ? (chargeKwh / base) * 100 : null;
+  const dischargePct =
+    base != null && dischargeKwh != null ? (dischargeKwh / base) * 100 : null;
   return (
     <div className="hw-totals__metrics">
       {chargeKwh != null ? (
         <MetricRow
-          label={t('ubetterTotalsCharge')}
+          label={t("ubetterTotalsCharge")}
           value={chargeKwh}
           unit="kWh"
           color={BAR_COLORS.charge}
@@ -219,7 +246,7 @@ function CloudMetrics({ chargeKwh, dischargeKwh, fmt, t }) {
       ) : null}
       {dischargeKwh != null ? (
         <MetricRow
-          label={t('ubetterTotalsDischarge')}
+          label={t("ubetterTotalsDischarge")}
           value={dischargeKwh}
           unit="kWh"
           color={BAR_COLORS.discharge}
@@ -241,7 +268,7 @@ export default function UbetterTotalsPanel({
   getBcp47Locale,
   onTradeDayChange,
 }) {
-  const [activeTab, setActiveTab] = useState('day');
+  const [activeTab, setActiveTab] = useState("day");
   const [selectedDate, setSelectedDate] = useState(tradeDay);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -256,7 +283,7 @@ export default function UbetterTotalsPanel({
     (nextIso, period) => {
       const clamped = clampToToday(nextIso, period);
       setSelectedDate(clamped);
-      if (typeof onTradeDayChange === 'function') onTradeDayChange(clamped);
+      if (typeof onTradeDayChange === "function") onTradeDayChange(clamped);
     },
     [onTradeDayChange],
   );
@@ -277,15 +304,16 @@ export default function UbetterTotalsPanel({
           date: dateIso,
         });
         const r = await fetch(apiUrl(`/api/ubetter/soc-history-totals?${q}`), {
-          cache: 'no-store',
+          cache: "no-store",
           signal: ctrl.signal,
         });
         const json = await r.json().catch(() => ({}));
         if (ctrl.signal.aborted) return;
         if (!r.ok || json?.configured === false) {
-          if (json?.configured === false) setError('notConfigured');
-          else if (json?.reason === 'ubetter_login_failed') setError('authFailed');
-          else setError('error');
+          if (json?.configured === false) setError("notConfigured");
+          else if (json?.reason === "ubetter_login_failed")
+            setError("authFailed");
+          else setError("error");
           setData(null);
           return;
         }
@@ -294,7 +322,10 @@ export default function UbetterTotalsPanel({
           generationKwh: finiteKwh(json?.generationKwh),
           importKwh: finiteKwh(json?.importKwh),
         };
-        const cloud = json?.ubetterCloud && typeof json.ubetterCloud === 'object' ? json.ubetterCloud : null;
+        const cloud =
+          json?.ubetterCloud && typeof json.ubetterCloud === "object"
+            ? json.ubetterCloud
+            : null;
         const cloudCharge = finiteKwh(cloud?.chargeKwh);
         const cloudDischarge = finiteKwh(cloud?.dischargeKwh);
         const ubetterCloudError = json?.ubetterCloudError === true;
@@ -306,7 +337,7 @@ export default function UbetterTotalsPanel({
           cloudDischarge != null;
         if (!hasAny && !ubetterCloudError) {
           setData(null);
-          setError('noDataYet');
+          setError("noDataYet");
           return;
         }
         setData({
@@ -317,8 +348,8 @@ export default function UbetterTotalsPanel({
         });
         setError(null);
       } catch (e) {
-        if (e.name === 'AbortError') return;
-        setError('error');
+        if (e.name === "AbortError") return;
+        setError("error");
         setData(null);
       } finally {
         setLoading(false);
@@ -337,66 +368,84 @@ export default function UbetterTotalsPanel({
   const bcp47 = getBcp47Locale();
   const fmt = kwhFmt(bcp47);
   const openEms = useMemo(() => originPercents(data?.openEms), [data]);
-  const hasCloudRows = data?.cloudCharge != null || data?.cloudDischarge != null;
-  const hasCoreRows = openEms.hasRows || hasCloudRows || Boolean(data?.ubetterCloudError);
+  const hasCloudRows =
+    data?.cloudCharge != null || data?.cloudDischarge != null;
+  const hasCoreRows =
+    openEms.hasRows || hasCloudRows || Boolean(data?.ubetterCloudError);
 
   function tabLabel(tab) {
     const key =
-      tab === 'day' ? 'ubetterTotalsTabDay' : tab === 'month' ? 'ubetterTotalsTabMonth' : 'ubetterTotalsTabYear';
-    const raw = String(t(key) || '').trim();
+      tab === "day"
+        ? "ubetterTotalsTabDay"
+        : tab === "month"
+          ? "ubetterTotalsTabMonth"
+          : "ubetterTotalsTabYear";
+    const raw = String(t(key) || "").trim();
     if (!raw || raw === key) return TAB_LABEL_FALLBACK[tab];
     return raw;
   }
 
-  const dateInputType = activeTab === 'day' ? 'date' : activeTab === 'month' ? 'month' : 'number';
+  const dateInputType =
+    activeTab === "day" ? "date" : activeTab === "month" ? "month" : "number";
   const dateInputValue =
-    activeTab === 'day'
+    activeTab === "day"
       ? selectedDate
-      : activeTab === 'month'
+      : activeTab === "month"
         ? monthValueFromIso(selectedDate)
         : yearValueFromIso(selectedDate);
 
   const today = todayLocalIso();
   const dateInputMax =
-    activeTab === 'day' ? today : activeTab === 'month' ? today.slice(0, 7) : today.slice(0, 4);
-  const dateInputMin = activeTab === 'year' ? '2000' : undefined;
+    activeTab === "day"
+      ? today
+      : activeTab === "month"
+        ? today.slice(0, 7)
+        : today.slice(0, 4);
+  const dateInputMin = activeTab === "year" ? "2000" : undefined;
   const nextDisabled = isAtOrAfterToday(selectedDate, activeTab);
 
   function handleDateInputChange(nextRaw) {
-    const raw = String(nextRaw || '').trim();
+    const raw = String(nextRaw || "").trim();
     if (!raw) return;
-    if (activeTab === 'day') {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) emitDateChange(raw, 'day');
+    if (activeTab === "day") {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) emitDateChange(raw, "day");
       return;
     }
-    if (activeTab === 'month') {
-      if (/^\d{4}-\d{2}$/.test(raw)) emitDateChange(`${raw}-01`, 'month');
+    if (activeTab === "month") {
+      if (/^\d{4}-\d{2}$/.test(raw)) emitDateChange(`${raw}-01`, "month");
       return;
     }
-    if (/^\d{4}$/.test(raw)) emitDateChange(`${raw}-01-01`, 'year');
+    if (/^\d{4}$/.test(raw)) emitDateChange(`${raw}-01-01`, "year");
   }
 
-  const openEmsTitleRaw = String(t('ubetterTotalsOriginOpenEms') || '').trim();
+  const openEmsTitleRaw = String(t("ubetterTotalsOriginOpenEms") || "").trim();
   const openEmsTitle =
-    !openEmsTitleRaw || openEmsTitleRaw === 'ubetterTotalsOriginOpenEms'
-      ? '220 EMS · database'
+    !openEmsTitleRaw || openEmsTitleRaw === "ubetterTotalsOriginOpenEms"
+      ? "220 EMS · database"
       : openEmsTitleRaw;
-  const cloudTitleRaw = String(t('ubetterTotalsOriginCloud') || '').trim();
+  const cloudTitleRaw = String(t("ubetterTotalsOriginCloud") || "").trim();
   const cloudTitle =
-    !cloudTitleRaw || cloudTitleRaw === 'ubetterTotalsOriginCloud' ? 'Ubetter Cloud · API' : cloudTitleRaw;
+    !cloudTitleRaw || cloudTitleRaw === "ubetterTotalsOriginCloud"
+      ? "Ubetter Cloud · API"
+      : cloudTitleRaw;
 
   return (
     <div className="hw-totals">
       <div className="hw-totals__header">
-        <span className="hw-totals__title">{t('ubetterTotalsTitle')}</span>
+        <span className="hw-totals__title">{t("ubetterTotalsTitle")}</span>
         <div className="hw-totals__controls">
           <div className="hw-totals__date-wrap">
             <button
               type="button"
               className="hw-totals__date-nav"
-              aria-label={t('damPrevDay')}
-              title={t('damPrevDay')}
-              onClick={() => emitDateChange(shiftByPeriod(selectedDate, activeTab, -1), activeTab)}
+              aria-label={t("damPrevDay")}
+              title={t("damPrevDay")}
+              onClick={() =>
+                emitDateChange(
+                  shiftByPeriod(selectedDate, activeTab, -1),
+                  activeTab,
+                )
+              }
             >
               <span aria-hidden="true">‹</span>
             </button>
@@ -404,32 +453,37 @@ export default function UbetterTotalsPanel({
               type={dateInputType}
               className="hw-totals__date-input"
               value={dateInputValue}
-              aria-label={t('damDateLabel')}
-              title={t('damOpenDatePickerAria')}
-              onChange={e => handleDateInputChange(e.target.value)}
+              aria-label={t("damDateLabel")}
+              title={t("damOpenDatePickerAria")}
+              onChange={(e) => handleDateInputChange(e.target.value)}
               min={dateInputMin}
               max={dateInputMax}
             />
             <button
               type="button"
               className="hw-totals__date-nav"
-              aria-label={t('damNextDay')}
-              title={t('damNextDay')}
+              aria-label={t("damNextDay")}
+              title={t("damNextDay")}
               disabled={nextDisabled}
               aria-disabled={nextDisabled}
-              onClick={() => emitDateChange(shiftByPeriod(selectedDate, activeTab, 1), activeTab)}
+              onClick={() =>
+                emitDateChange(
+                  shiftByPeriod(selectedDate, activeTab, 1),
+                  activeTab,
+                )
+              }
             >
               <span aria-hidden="true">›</span>
             </button>
           </div>
           <div className="hw-totals__tabs" role="tablist">
-            {TABS.map(tab => (
+            {TABS.map((tab) => (
               <button
                 type="button"
                 key={tab}
                 role="tab"
                 aria-selected={activeTab === tab}
-                className={`hw-totals__tab${activeTab === tab ? ' hw-totals__tab--active' : ''}`}
+                className={`hw-totals__tab${activeTab === tab ? " hw-totals__tab--active" : ""}`}
                 onClick={() => setActiveTab(tab)}
               >
                 {tabLabel(tab)}
@@ -440,20 +494,26 @@ export default function UbetterTotalsPanel({
       </div>
 
       <div
-        className={`hw-totals__body${loading ? ' hw-totals__body--loading' : ''} hw-totals__body--origins`}
+        className={`hw-totals__body${loading ? " hw-totals__body--loading" : ""} hw-totals__body--origins`}
       >
-        {loading && !hasCoreRows ? <p className="hw-totals__status">{t('ubetterTotalsLoading')}</p> : null}
-        {!loading && error === 'authFailed' ? (
-          <p className="hw-totals__status hw-totals__status--warn">{t('ubetterAuthFailedHint')}</p>
+        {loading && !hasCoreRows ? (
+          <p className="hw-totals__status">{t("ubetterTotalsLoading")}</p>
         ) : null}
-        {!loading && error === 'notConfigured' ? (
-          <p className="hw-totals__status">{t('ubetterTotalsNotConfigured')}</p>
+        {!loading && error === "authFailed" ? (
+          <p className="hw-totals__status hw-totals__status--warn">
+            {t("ubetterAuthFailedHint")}
+          </p>
         ) : null}
-        {!loading && error === 'error' ? (
-          <p className="hw-totals__status hw-totals__status--error">{t('ubetterTotalsError')}</p>
+        {!loading && error === "notConfigured" ? (
+          <p className="hw-totals__status">{t("ubetterTotalsNotConfigured")}</p>
         ) : null}
-        {!loading && (error === 'noDataYet' || (!error && !hasCoreRows)) ? (
-          <p className="hw-totals__status">{t('ubetterTotalsNoData')}</p>
+        {!loading && error === "error" ? (
+          <p className="hw-totals__status hw-totals__status--error">
+            {t("ubetterTotalsError")}
+          </p>
+        ) : null}
+        {!loading && (error === "noDataYet" || (!error && !hasCoreRows)) ? (
+          <p className="hw-totals__status">{t("ubetterTotalsNoData")}</p>
         ) : null}
         {hasCoreRows ? (
           <div className="hw-totals__origins">
@@ -461,7 +521,7 @@ export default function UbetterTotalsPanel({
               {openEms.hasRows ? (
                 <OpenEmsMetrics stats={openEms} fmt={fmt} t={t} />
               ) : (
-                <p className="hw-totals__status">{t('ubetterTotalsNoData')}</p>
+                <p className="hw-totals__status">{t("ubetterTotalsNoData")}</p>
               )}
             </OriginBlock>
             <OriginBlock title={cloudTitle} defaultOpen>
@@ -474,9 +534,11 @@ export default function UbetterTotalsPanel({
                 />
               ) : (
                 <p
-                  className={`hw-totals__status${data?.ubetterCloudError ? ' hw-totals__status--error' : ''}`}
+                  className={`hw-totals__status${data?.ubetterCloudError ? " hw-totals__status--error" : ""}`}
                 >
-                  {data?.ubetterCloudError ? t('ubetterTotalsError') : t('ubetterTotalsNoData')}
+                  {data?.ubetterCloudError
+                    ? t("ubetterTotalsError")
+                    : t("ubetterTotalsNoData")}
                 </p>
               )}
             </OriginBlock>

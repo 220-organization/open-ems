@@ -30,7 +30,9 @@ from app.ev_port_power_service import (
 from app.huawei_api import get_power_flow, huawei_configured, list_stations
 from app.lost_solar_deye import (
     lost_solar_hourly_breakdown_one_kyiv_day,
+    lost_solar_hourly_breakdown_one_kyiv_day_ubetter,
     sum_lost_solar_all_sample_kyiv_days,
+    sum_lost_solar_all_sample_kyiv_days_ubetter,
 )
 from app.models import DeyeManualDischargeSession, DeyePeakAutoDischargeFired, OreeDamPrice
 from app.nbu_fx_service import fetch_usd_uah_rate_for_date
@@ -494,19 +496,32 @@ def _landing_retail_uah_per_kwh(dam_avg_uah_per_kwh: Optional[float]) -> Optiona
 
 
 def _grid_balancing_sample_sql_parts(
-    device_sn: Optional[str], huawei_station_code: Optional[str], d0: date, d1: date
+    device_sn: Optional[str],
+    huawei_station_code: Optional[str],
+    d0: date,
+    d1: date,
+    *,
+    ubetter_sn: Optional[str] = None,
 ) -> tuple[str, str, dict[str, Any]] | None:
     """(sample_from, device_pred, params) for grid-balancing queries; None if invalid scope."""
     zone = settings.OREE_COMPARE_ZONE_EIC
     sn = (device_sn or "").strip()
     hw = (huawei_station_code or "").strip()
-    if sn and hw:
+    ub = (ubetter_sn or "").strip()
+    scope_n = sum(1 for x in (sn, hw, ub) if x)
+    if scope_n > 1:
         return None
     if hw:
         return (
             "huawei_power_sample s",
             " AND s.station_code = :hw",
             {"zone": zone, "d0": d0, "d1": d1, "hw": hw},
+        )
+    if ub:
+        return (
+            "ubetter_power_sample s",
+            " AND s.device_sn = :ub",
+            {"zone": zone, "d0": d0, "d1": d1, "ub": ub},
         )
     if sn:
         return (
@@ -600,6 +615,7 @@ async def _grid_balancing_pct_kyiv(
     *,
     device_sn: Optional[str] = None,
     huawei_station_code: Optional[str] = None,
+    ubetter_sn: Optional[str] = None,
 ) -> tuple[Optional[float], float, float]:
     """
     Average daily grid-balancing score (0–100) for Kyiv [d0, d1].
@@ -607,7 +623,9 @@ async def _grid_balancing_pct_kyiv(
     Per day: peak DAM hour (max UAH/kWh, earliest tie) ±1 clock hour window.
     Day score = 100% when peak-window import is 0; else 100×(1 − peak_window/total).
     """
-    parts = _grid_balancing_sample_sql_parts(device_sn, huawei_station_code, d0, d1)
+    parts = _grid_balancing_sample_sql_parts(
+        device_sn, huawei_station_code, d0, d1, ubetter_sn=ubetter_sn
+    )
     if parts is None:
         return None, 0.0, 0.0
     sample_from, device_pred, params = parts
@@ -628,6 +646,7 @@ async def _grid_balancing_kyiv_month_mom_fields(
     *,
     device_sn: Optional[str] = None,
     huawei_station_code: Optional[str] = None,
+    ubetter_sn: Optional[str] = None,
 ) -> tuple[Optional[float], Optional[float], int, int]:
     """(balancing_pct_mtd, mom_delta_pp, kyiv_year, kyiv_month).
 
@@ -637,10 +656,20 @@ async def _grid_balancing_kyiv_month_mom_fields(
     month_first = _month_first(today)
     prev_start, prev_end = _prev_calendar_month(today)
     curr, _, _ = await _grid_balancing_pct_kyiv(
-        session, month_first, today, device_sn=device_sn, huawei_station_code=huawei_station_code
+        session,
+        month_first,
+        today,
+        device_sn=device_sn,
+        huawei_station_code=huawei_station_code,
+        ubetter_sn=ubetter_sn,
     )
     prev, _, _ = await _grid_balancing_pct_kyiv(
-        session, prev_start, prev_end, device_sn=device_sn, huawei_station_code=huawei_station_code
+        session,
+        prev_start,
+        prev_end,
+        device_sn=device_sn,
+        huawei_station_code=huawei_station_code,
+        ubetter_sn=ubetter_sn,
     )
     mom_pp: Optional[float] = None
     if curr is not None and prev is not None:
@@ -654,6 +683,7 @@ async def _monthly_grid_balancing_bars(
     *,
     device_sn: Optional[str] = None,
     huawei_station_code: Optional[str] = None,
+    ubetter_sn: Optional[str] = None,
 ) -> list[dict[str, Any]]:
     """One bar per Kyiv month: average daily grid-balancing % (peak DAM hour ±1)."""
     if not oree_dam_configured():
@@ -679,6 +709,7 @@ async def _monthly_grid_balancing_bars(
             end,
             device_sn=device_sn,
             huawei_station_code=huawei_station_code,
+            ubetter_sn=ubetter_sn,
         )
         raw_bars.append(
             {
@@ -845,6 +876,219 @@ async def _ubetter_import_weighted_dam_mtd_kyiv(
     """Kyiv MTD import-weighted DAM for one Ubetter device."""
     today = _kyiv_today()
     return await _ubetter_import_weighted_dam_kyiv(session, device_sn, _month_first(today), today)
+
+
+async def _sample_export_revenue_kyiv(
+    session: AsyncSession,
+    *,
+    table: str,
+    id_column: str,
+    id_value: Any,
+    d0: date,
+    d1: date,
+) -> tuple[float, float]:
+    """
+    Grid export kWh and DAM revenue (UAH) from 5‑min samples (``grid_power_w < 0``, |W|/12000).
+
+    ``table`` / ``id_column`` are fixed literals from callers (not user input).
+    """
+    if id_value is None or (isinstance(id_value, str) and not str(id_value).strip()):
+        return 0.0, 0.0
+    zone = settings.OREE_COMPARE_ZONE_EIC
+    sql = f"""
+        SELECT
+            COALESCE(SUM(
+                CASE WHEN s.grid_power_w < 0
+                    THEN ABS(s.grid_power_w)::double precision / 12000.0
+                    ELSE 0 END
+            ), 0)::double precision AS export_kwh,
+            COALESCE(SUM(
+                (CASE WHEN s.grid_power_w < 0
+                    THEN ABS(s.grid_power_w)::double precision / 12000.0
+                    ELSE 0 END)
+                * (p.price_uah_mwh / 1000.0)
+            ), 0)::double precision AS revenue_uah
+        FROM {table} s
+        INNER JOIN oree_dam_price p ON p.trade_day = ((s.bucket_start AT TIME ZONE 'Europe/Kiev')::date)
+            AND p.zone_eic = :zone
+            AND p.period = (EXTRACT(HOUR FROM (s.bucket_start AT TIME ZONE 'Europe/Kiev'))::int + 1)
+        WHERE s.{id_column} = :id
+          AND s.grid_power_w IS NOT NULL
+          AND s.grid_power_w < 0
+          AND ((s.bucket_start AT TIME ZONE 'Europe/Kiev')::date) >= :d0
+          AND ((s.bucket_start AT TIME ZONE 'Europe/Kiev')::date) <= :d1
+    """
+    r = await session.execute(
+        text(sql), {"id": id_value, "zone": zone, "d0": d0, "d1": d1}
+    )
+    row = r.one()
+    return float(row[0] or 0.0), float(row[1] or 0.0)
+
+
+async def _sample_import_export_dam_uah_all(
+    session: AsyncSession,
+    *,
+    table: str,
+    id_column: Optional[str] = None,
+    id_value: Any = None,
+) -> tuple[float, float]:
+    """
+    All-time DAM import cost and export revenue (UAH) from 5‑min samples.
+
+    ``table`` / ``id_column`` are fixed literals from callers (not user input).
+    When ``id_column`` is None, sums the whole table (Deye fleet).
+    """
+    zone = settings.OREE_COMPARE_ZONE_EIC
+    device_pred = ""
+    params: dict[str, Any] = {"zone": zone}
+    if id_column and id_value is not None and (
+        not isinstance(id_value, str) or str(id_value).strip()
+    ):
+        device_pred = f" AND s.{id_column} = :id"
+        params["id"] = id_value
+    sql = f"""
+        SELECT
+            COALESCE(SUM(
+                (CASE WHEN s.grid_power_w > 0
+                    THEN s.grid_power_w::double precision / 12000.0
+                    ELSE 0 END)
+                * (p.price_uah_mwh / 1000.0)
+            ), 0)::double precision AS import_cost_uah,
+            COALESCE(SUM(
+                (CASE WHEN s.grid_power_w < 0
+                    THEN ABS(s.grid_power_w)::double precision / 12000.0
+                    ELSE 0 END)
+                * (p.price_uah_mwh / 1000.0)
+            ), 0)::double precision AS export_revenue_uah
+        FROM {table} s
+        INNER JOIN oree_dam_price p ON p.trade_day = ((s.bucket_start AT TIME ZONE 'Europe/Kiev')::date)
+            AND p.zone_eic = :zone
+            AND p.period = (EXTRACT(HOUR FROM (s.bucket_start AT TIME ZONE 'Europe/Kiev'))::int + 1)
+        WHERE s.grid_power_w IS NOT NULL
+          AND s.grid_power_w <> 0
+        {device_pred}
+    """
+    r = await session.execute(text(sql), params)
+    row = r.one()
+    return float(row[0] or 0.0), float(row[1] or 0.0)
+
+
+async def _monthly_export_bars(
+    session: AsyncSession,
+    months: int = 12,
+    *,
+    device_sn: Optional[str] = None,
+    huawei_station_code: Optional[str] = None,
+    ubetter_sn: Optional[str] = None,
+    gridlab_device_id: Optional[int] = None,
+) -> list[dict[str, Any]]:
+    """
+    One bar per Kyiv calendar month: total grid export kWh and DAM export revenue (UAH).
+
+    Oldest month first. Current month is MTD (``partialMonth``).
+    """
+    today = _kyiv_today()
+    sn = (device_sn or "").strip()
+    hw = (huawei_station_code or "").strip()
+    ub = (ubetter_sn or "").strip()
+    gl = int(gridlab_device_id) if gridlab_device_id and int(gridlab_device_id) > 0 else 0
+    n = max(1, min(int(months), 36))
+    raw_bars: list[dict[str, Any]] = []
+    y, m = today.year, today.month
+    for i in range(n):
+        first = date(y, m, 1)
+        if i == 0:
+            end = today
+            partial = True
+        else:
+            if m == 12:
+                end = date(y, 12, 31)
+            else:
+                end = date(y, m + 1, 1) - timedelta(days=1)
+            partial = False
+        export_kwh = 0.0
+        revenue_uah = 0.0
+        if sn:
+            export_kwh, revenue_uah = await _sample_export_revenue_kyiv(
+                session,
+                table="deye_soc_sample",
+                id_column="device_sn",
+                id_value=sn,
+                d0=first,
+                d1=end,
+            )
+        elif hw:
+            export_kwh, revenue_uah = await _sample_export_revenue_kyiv(
+                session,
+                table="huawei_power_sample",
+                id_column="station_code",
+                id_value=hw,
+                d0=first,
+                d1=end,
+            )
+        elif ub:
+            export_kwh, revenue_uah = await _sample_export_revenue_kyiv(
+                session,
+                table="ubetter_power_sample",
+                id_column="device_sn",
+                id_value=ub,
+                d0=first,
+                d1=end,
+            )
+        elif gl:
+            export_kwh, revenue_uah = await _sample_export_revenue_kyiv(
+                session,
+                table="gridlab_power_sample",
+                id_column="device_id",
+                id_value=gl,
+                d0=first,
+                d1=end,
+            )
+        else:
+            # Fleet: all Deye samples (same source as landing-totals fleet export).
+            zone = settings.OREE_COMPARE_ZONE_EIC
+            sql = """
+                SELECT
+                    COALESCE(SUM(
+                        CASE WHEN s.grid_power_w < 0
+                            THEN ABS(s.grid_power_w)::double precision / 12000.0
+                            ELSE 0 END
+                    ), 0)::double precision AS export_kwh,
+                    COALESCE(SUM(
+                        (CASE WHEN s.grid_power_w < 0
+                            THEN ABS(s.grid_power_w)::double precision / 12000.0
+                            ELSE 0 END)
+                        * (p.price_uah_mwh / 1000.0)
+                    ), 0)::double precision AS revenue_uah
+                FROM deye_soc_sample s
+                INNER JOIN oree_dam_price p
+                    ON p.trade_day = ((s.bucket_start AT TIME ZONE 'Europe/Kiev')::date)
+                    AND p.zone_eic = :zone
+                    AND p.period = (EXTRACT(HOUR FROM (s.bucket_start AT TIME ZONE 'Europe/Kiev'))::int + 1)
+                WHERE s.grid_power_w IS NOT NULL
+                  AND s.grid_power_w < 0
+                  AND ((s.bucket_start AT TIME ZONE 'Europe/Kiev')::date) >= :d0
+                  AND ((s.bucket_start AT TIME ZONE 'Europe/Kiev')::date) <= :d1
+            """
+            r = await session.execute(
+                text(sql), {"zone": zone, "d0": first, "d1": end}
+            )
+            row = r.one()
+            export_kwh = float(row[0] or 0.0)
+            revenue_uah = float(row[1] or 0.0)
+        raw_bars.append(
+            {
+                "monthStart": first.isoformat(),
+                "monthLabel": f"{y:04d}-{m:02d}",
+                "exportKwh": export_kwh,
+                "exportRevenueUah": revenue_uah,
+                "partialMonth": partial,
+            }
+        )
+        last_prev = first - timedelta(days=1)
+        y, m = last_prev.year, last_prev.month
+    raw_bars.reverse()
+    return raw_bars
 
 
 async def _gridlab_import_weighted_dam_kyiv(
@@ -1155,6 +1399,74 @@ async def _finalize_landing_response(
                 dam["currentMonthDeviceImportWeightedAvgDamUahPerKwhMtd"] = None
                 dam["deviceImportDamDetail"] = "ev_port_import_dam_failed"
 
+        # Export-weighted DAM (MTD + previous calendar month) — same shape as import-weighted.
+        async def _attach_export_weighted(
+            *,
+            table: str,
+            id_column: str,
+            id_value: Any,
+            detail_key: str,
+        ) -> None:
+            try:
+                exp_kwh, rev = await _sample_export_revenue_kyiv(
+                    session,
+                    table=table,
+                    id_column=id_column,
+                    id_value=id_value,
+                    d0=first_mtd,
+                    d1=today,
+                )
+                dam["currentMonthDeviceGridExportKwhMtd"] = exp_kwh
+                dam["currentMonthDeviceExportWeightedAvgDamUahPerKwhMtd"] = (
+                    (rev / exp_kwh) if exp_kwh > 1e-12 else None
+                )
+                prev_exp, prev_rev = await _sample_export_revenue_kyiv(
+                    session,
+                    table=table,
+                    id_column=id_column,
+                    id_value=id_value,
+                    d0=prev_start,
+                    d1=prev_end,
+                )
+                dam["prevMonthDeviceGridExportKwh"] = prev_exp
+                dam["prevMonthDeviceExportWeightedAvgDamUahPerKwh"] = (
+                    (prev_rev / prev_exp) if prev_exp > 1e-12 else None
+                )
+            except Exception as exc:
+                logger.exception("landing-totals %s export weighted DAM: %s", detail_key, exc)
+                dam["currentMonthDeviceGridExportKwhMtd"] = None
+                dam["currentMonthDeviceExportWeightedAvgDamUahPerKwhMtd"] = None
+                dam["deviceExportDamDetail"] = f"{detail_key}_export_dam_failed"
+
+        if sn_imp:
+            await _attach_export_weighted(
+                table="deye_soc_sample",
+                id_column="device_sn",
+                id_value=sn_imp,
+                detail_key="deye",
+            )
+        elif hw_imp:
+            await _attach_export_weighted(
+                table="huawei_power_sample",
+                id_column="station_code",
+                id_value=hw_imp,
+                detail_key="huawei",
+            )
+        elif ub_imp:
+            await _attach_export_weighted(
+                table="ubetter_power_sample",
+                id_column="device_sn",
+                id_value=ub_imp,
+                detail_key="ubetter",
+            )
+        elif gl_imp:
+            await _attach_export_weighted(
+                table="gridlab_power_sample",
+                id_column="device_id",
+                id_value=gl_imp,
+                detail_key="gridlab",
+            )
+
     gb: dict[str, Any] = {"configured": oree_dam_configured()}
     if oree_dam_configured():
         try:
@@ -1162,6 +1474,7 @@ async def _finalize_landing_response(
                 session,
                 device_sn=sn_imp or None,
                 huawei_station_code=hw_imp or None,
+                ubetter_sn=ub_imp or None,
             )
             gb["balancingPctMtd"] = pct_mtd
             gb["kyivMonthMomDeltaPp"] = mom_pp
@@ -1176,6 +1489,48 @@ async def _finalize_landing_response(
         gb["balancingPctMtd"] = None
         gb["kyivMonthMomDeltaPp"] = None
     payload["gridBalancing"] = gb
+
+    # All-time DAM import cost / export revenue for landing metric dropdown labels.
+    payload["totalImportCostUah"] = None
+    payload["totalExportRevenueUah"] = None
+    if oree_dam_configured() and not ev_imp:
+        try:
+            if sn_imp:
+                imp_uah, exp_uah = await _sample_import_export_dam_uah_all(
+                    session,
+                    table="deye_soc_sample",
+                    id_column="device_sn",
+                    id_value=sn_imp,
+                )
+            elif hw_imp:
+                imp_uah, exp_uah = await _sample_import_export_dam_uah_all(
+                    session,
+                    table="huawei_power_sample",
+                    id_column="station_code",
+                    id_value=hw_imp,
+                )
+            elif ub_imp:
+                imp_uah, exp_uah = await _sample_import_export_dam_uah_all(
+                    session,
+                    table="ubetter_power_sample",
+                    id_column="device_sn",
+                    id_value=ub_imp,
+                )
+            elif gl_imp:
+                imp_uah, exp_uah = await _sample_import_export_dam_uah_all(
+                    session,
+                    table="gridlab_power_sample",
+                    id_column="device_id",
+                    id_value=gl_imp,
+                )
+            else:
+                imp_uah, exp_uah = await _sample_import_export_dam_uah_all(
+                    session, table="deye_soc_sample"
+                )
+            payload["totalImportCostUah"] = imp_uah
+            payload["totalExportRevenueUah"] = exp_uah
+        except Exception as exc:
+            logger.exception("landing-totals import/export DAM UAH totals: %s", exc)
 
     return JSONResponse(content=payload, headers=_NO_STORE)
 
@@ -1356,6 +1711,14 @@ async def landing_totals(
             logger.exception("landing-totals Ubetter export sum: %s", exc)
             payload_ub["totalExportKwh"] = None
             payload_ub["exportError"] = "export_sum_failed"
+        try:
+            lost_total = await sum_lost_solar_all_sample_kyiv_days_ubetter(
+                db, ub, lat=None, lon=None
+            )
+            payload_ub["lostSolarKwhTotal"] = float(lost_total) if lost_total is not None else 0.0
+        except Exception as exc:
+            logger.exception("landing-totals Ubetter lost solar total: %s", exc)
+            payload_ub["lostSolarKwhTotal"] = 0.0
         return await _finalize_landing_response(
             db,
             payload_ub,
@@ -1760,14 +2123,17 @@ async def _hourly_export_bars_kyiv_gridlab(
 async def _lost_solar_hourly_bars_kyiv(
     session: AsyncSession,
     *,
-    device_sn: str,
+    device_sn: Optional[str] = None,
+    ubetter_sn: Optional[str] = None,
     days: int,
 ) -> dict[str, Any]:
     sn = (device_sn or "").strip()
-    if not sn:
+    ub = (ubetter_sn or "").strip()
+    if not sn and not ub:
         return {
             "chartKind": "lost_solar",
             "deviceSn": "",
+            "ubetterSn": "",
             "zoneEic": settings.OREE_COMPARE_ZONE_EIC,
             "kyivDayStart": _kyiv_today().isoformat(),
             "kyivDayEnd": _kyiv_today().isoformat(),
@@ -1777,10 +2143,14 @@ async def _lost_solar_hourly_bars_kyiv(
 
     lat: Optional[float] = None
     lon: Optional[float] = None
-    try:
-        lat, lon = await get_inverter_station_coordinates(sn)
-    except Exception as exc:
-        logger.warning("lost-solar-hourly-bars: station coords unavailable (%s); using synthetic clear-sky weights", exc)
+    if sn:
+        try:
+            lat, lon = await get_inverter_station_coordinates(sn)
+        except Exception as exc:
+            logger.warning(
+                "lost-solar-hourly-bars: station coords unavailable (%s); using synthetic clear-sky weights",
+                exc,
+            )
 
     end = _kyiv_today()
     n = max(1, min(31, int(days)))
@@ -1790,7 +2160,12 @@ async def _lost_solar_hourly_bars_kyiv(
     bars_raw: list[tuple[date, int, float]] = []
     for k in range(n):
         d = end - timedelta(days=k)
-        br = await lost_solar_hourly_breakdown_one_kyiv_day(session, sn, d, lat=lat, lon=lon)
+        if ub:
+            br = await lost_solar_hourly_breakdown_one_kyiv_day_ubetter(
+                session, ub, d, lat=lat, lon=lon
+            )
+        else:
+            br = await lost_solar_hourly_breakdown_one_kyiv_day(session, sn, d, lat=lat, lon=lon)
         if not br:
             continue
         for hour, lkwh in br:
@@ -1836,7 +2211,8 @@ async def _lost_solar_hourly_bars_kyiv(
 
     return {
         "chartKind": "lost_solar",
-        "deviceSn": sn,
+        "deviceSn": sn or None,
+        "ubetterSn": ub or None,
         "zoneEic": zone,
         "kyivDayStart": d_start.isoformat(),
         "kyivDayEnd": end.isoformat(),
@@ -1869,19 +2245,29 @@ async def monthly_grid_balancing_bars(
         pattern=r"^[\w\-.=]+$",
         description="Huawei plant — grid import in low-DAM hours from huawei_power_sample.",
     ),
+    ubetter_sn: Optional[str] = Query(
+        default=None,
+        alias="ubetterSn",
+        min_length=1,
+        max_length=128,
+        pattern=r"^[\w\-.]+$",
+        description="Ubetter device — grid import from ubetter_power_sample.",
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
     """
-    Monthly «Grid balancing» bars: extra grid-import kWh in low-DAM Kyiv hours vs a flat hourly spread.
+    Monthly «Grid balancing» bars: average daily score from peak DAM hour ±1 import share.
 
-    Low-DAM hour = clock hour where DAM UAH/kWh is at or below that trade day's median DAM (OREE zone).
+    Peak DAM hour = clock hour with the highest DAM UAH/kWh that trade day (earliest tie).
     """
     sn = (device_sn or "").strip()
     hw = (huawei_station_code or "").strip()
-    if sn and hw:
+    ub = (ubetter_sn or "").strip()
+    scope_count = sum(1 for x in (sn, hw, ub) if x)
+    if scope_count > 1:
         return JSONResponse(
             status_code=400,
-            content={"ok": False, "error": "device_sn_and_huawei_mutually_exclusive"},
+            content={"ok": False, "error": "scope_mutually_exclusive"},
             headers=_NO_STORE,
         )
     if not oree_dam_configured():
@@ -1897,9 +2283,13 @@ async def monthly_grid_balancing_bars(
         )
     try:
         bars = await _monthly_grid_balancing_bars(
-            db, months=months, device_sn=sn or None, huawei_station_code=hw or None
+            db,
+            months=months,
+            device_sn=sn or None,
+            huawei_station_code=hw or None,
+            ubetter_sn=ub or None,
         )
-        scope = "device" if (sn or hw) else "fleet"
+        scope = "device" if sn else "huawei" if hw else "ubetter" if ub else "fleet"
         return JSONResponse(
             content={
                 "ok": True,
@@ -1909,6 +2299,7 @@ async def monthly_grid_balancing_bars(
                 "scope": scope,
                 "deviceSn": sn or None,
                 "huaweiStationCode": hw or None,
+                "ubetterSn": ub or None,
                 "bars": bars,
             },
             headers=_NO_STORE,
@@ -2039,6 +2430,115 @@ async def monthly_retail_tariff_bars(
         )
 
 
+@router.get("/monthly-export-bars")
+async def monthly_export_bars(
+    months: int = Query(
+        default=12,
+        ge=1,
+        le=36,
+        description="Number of Kyiv calendar months ending with the current month (MTD).",
+    ),
+    device_sn: Optional[str] = Query(
+        default=None,
+        alias="deviceSn",
+        min_length=6,
+        max_length=32,
+        pattern=r"^[0-9]+$",
+        description="Deye inverter — monthly export kWh + DAM revenue from deye_soc_sample.",
+    ),
+    huawei_station_code: Optional[str] = Query(
+        default=None,
+        alias="huaweiStationCode",
+        min_length=1,
+        max_length=64,
+        pattern=r"^[\w\-.=]+$",
+        description="Huawei plant — monthly export from huawei_power_sample.",
+    ),
+    ubetter_sn: Optional[str] = Query(
+        default=None,
+        alias="ubetterSn",
+        min_length=1,
+        max_length=128,
+        pattern=r"^[\w\-.]+$",
+        description="Ubetter device — monthly export from ubetter_power_sample.",
+    ),
+    gridlab_device_id: Optional[str] = Query(
+        default=None,
+        alias="gridlabDeviceId",
+        min_length=1,
+        max_length=16,
+        pattern=r"^[0-9]+$",
+        description="GridLab BESS device id — monthly export from gridlab_power_sample.",
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> JSONResponse:
+    """
+    Monthly grid export (kWh) and DAM revenue (UAH) for the landing «Total export» chart.
+
+    Layout matches monthly retail tariff bars: one category per Kyiv calendar month.
+    Without a device scope, sums the Deye fleet samples.
+    """
+    sn = (device_sn or "").strip()
+    hw = (huawei_station_code or "").strip()
+    ub = (ubetter_sn or "").strip()
+    gl = _parse_gridlab_device_id(gridlab_device_id)
+    scope_count = sum(1 for x in (sn, hw, ub, gl) if x)
+    if scope_count > 1:
+        return JSONResponse(
+            status_code=400,
+            content={"ok": False, "error": "scope_mutually_exclusive"},
+            headers=_NO_STORE,
+        )
+    try:
+        bars = await _monthly_export_bars(
+            db,
+            months=months,
+            device_sn=sn or None,
+            huawei_station_code=hw or None,
+            ubetter_sn=ub or None,
+            gridlab_device_id=gl,
+        )
+        # Keep only months with export volume or DAM revenue.
+        bars = [
+            b
+            for b in bars
+            if (b.get("exportKwh") or 0) > 1e-9 or (b.get("exportRevenueUah") or 0) > 1e-9
+        ]
+        scope = (
+            "device"
+            if sn
+            else "huawei"
+            if hw
+            else "ubetter"
+            if ub
+            else "gridlab"
+            if gl
+            else "fleet"
+        )
+        return JSONResponse(
+            content={
+                "ok": True,
+                "configured": True,
+                "zoneEic": settings.OREE_COMPARE_ZONE_EIC,
+                "months": len(bars),
+                "scope": scope,
+                "deviceSn": sn or None,
+                "huaweiStationCode": hw or None,
+                "ubetterSn": ub or None,
+                "gridlabDeviceId": gl,
+                "bars": bars,
+            },
+            headers=_NO_STORE,
+        )
+    except Exception as exc:
+        logger.exception("monthly-export-bars: %s", exc)
+        return JSONResponse(
+            status_code=500,
+            content={"ok": False, "error": "monthly_export_bars_failed"},
+            headers=_NO_STORE,
+        )
+
+
 @router.get("/export-hourly-bars")
 async def export_hourly_bars(
     device_sn: Optional[str] = Query(
@@ -2116,13 +2616,21 @@ async def export_hourly_bars(
 
 @router.get("/lost-solar-hourly-bars")
 async def lost_solar_hourly_bars(
-    device_sn: str = Query(
-        ...,
+    device_sn: Optional[str] = Query(
+        default=None,
         alias="deviceSn",
         min_length=6,
         max_length=32,
         pattern=r"^[0-9]+$",
-        description="Deye inverter serial (lost solar is computed only for Deye device samples).",
+        description="Deye inverter serial — lost solar from deye_soc_sample.",
+    ),
+    ubetter_sn: Optional[str] = Query(
+        default=None,
+        alias="ubetterSn",
+        min_length=1,
+        max_length=128,
+        pattern=r"^[\w\-.]+$",
+        description="Ubetter device — lost solar from ubetter_power_sample.",
     ),
     days: int = Query(
         default=7,
@@ -2136,8 +2644,18 @@ async def lost_solar_hourly_bars(
     Hourly clipped-PV (kWh) for the last ``days`` Kyiv days: one bar per hour with estimated loss > 0.
     DAM UAH/kWh when present in ``oree_dam_price`` (hour ``period`` = Kyiv hour + 1, same as export bars).
     """
+    sn = (device_sn or "").strip()
+    ub = (ubetter_sn or "").strip()
+    if bool(sn) == bool(ub):
+        return JSONResponse(
+            status_code=400,
+            content={"ok": False, "error": "device_sn_or_ubetter_sn_required"},
+            headers=_NO_STORE,
+        )
     try:
-        payload = await _lost_solar_hourly_bars_kyiv(db, device_sn=device_sn, days=days)
+        payload = await _lost_solar_hourly_bars_kyiv(
+            db, device_sn=sn or None, ubetter_sn=ub or None, days=days
+        )
         payload["ok"] = True
         return JSONResponse(content=payload, headers=_NO_STORE)
     except Exception as exc:

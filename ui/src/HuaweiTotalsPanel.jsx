@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import KwhDisplay from './KwhDisplay';
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import KwhDisplay from "./KwhDisplay";
 
 /**
  * Displays Day / Month / Year energy totals from Huawei FusionSolar.
@@ -16,24 +16,32 @@ import KwhDisplay from './KwhDisplay';
  *   getBcp47Locale {Function}
  */
 
-const TABS = ['day', 'month', 'year'];
+const TABS = ["day", "month", "year"];
 
 const BAR_COLORS = {
-  pv: '#4ade80',
-  cons: '#fb923c',
-  import: '#60a5fa',
+  pv: "#4ade80",
+  cons: "#fb923c",
+  import: "#60a5fa",
 };
 
 function kwhFmt(bcp47) {
   try {
-    return new Intl.NumberFormat(bcp47, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return new Intl.NumberFormat(bcp47, {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
   } catch {
-    return new Intl.NumberFormat('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return new Intl.NumberFormat("en-GB", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
   }
 }
 
 function ProgressBar({ percent, color }) {
-  const pct = Number.isFinite(Number(percent)) ? Math.max(0, Math.min(100, Number(percent))) : 0;
+  const pct = Number.isFinite(Number(percent))
+    ? Math.max(0, Math.min(100, Number(percent)))
+    : 0;
   return (
     <div className="hw-totals__bar-track">
       <div
@@ -61,8 +69,14 @@ function originPercents(triple) {
   const pvKwh = triple?.generationKwh ?? null;
   const gridKwh = triple?.importKwh ?? null;
   const consumptionBase = consKwh != null && consKwh > 0 ? consKwh : null;
-  const pvPctRaw = consumptionBase != null && pvKwh != null ? (pvKwh / consumptionBase) * 100 : null;
-  const gridPctRaw = consumptionBase != null && gridKwh != null ? (gridKwh / consumptionBase) * 100 : null;
+  const pvPctRaw =
+    consumptionBase != null && pvKwh != null
+      ? (pvKwh / consumptionBase) * 100
+      : null;
+  const gridPctRaw =
+    consumptionBase != null && gridKwh != null
+      ? (gridKwh / consumptionBase) * 100
+      : null;
   return {
     consKwh,
     pvKwh,
@@ -80,7 +94,7 @@ function OriginBlock({ title, children, defaultOpen = false }) {
     <details
       className="hw-totals__origin"
       open={open}
-      onToggle={event => setOpen(event.currentTarget.open)}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary className="hw-totals__origin-title">{title}</summary>
       <div className="hw-totals__origin-body">{children}</div>
@@ -89,18 +103,22 @@ function OriginBlock({ title, children, defaultOpen = false }) {
 }
 
 function MetricRow({ label, value, unit, color, percent, fmt, exact = false }) {
-  let percentText = '';
+  let percentText = "";
   if (percent != null && Number.isFinite(Number(percent))) {
     percentText = `(${fmt.format(Math.max(0, Number(percent)))}%)`;
   }
   return (
     <div className="hw-totals__row">
       <div className="hw-totals__row-header">
-        <span className="hw-totals__swatch" style={{ background: color }} aria-hidden="true" />
+        <span
+          className="hw-totals__swatch"
+          style={{ background: color }}
+          aria-hidden="true"
+        />
         <span className="hw-totals__label">{label}</span>
         <span className="hw-totals__value">
           <KwhDisplay value={value} fmt={fmt} unit={unit} exact={exact} />
-          {percentText ? ` ${percentText}` : ''}
+          {percentText ? ` ${percentText}` : ""}
         </span>
       </div>
       {value != null && percent != null && Number.isFinite(Number(percent)) ? (
@@ -115,7 +133,7 @@ function TotalsMetrics({ stats, fmt, t, note, exact = false }) {
     <div className="hw-totals__metrics">
       {stats.consKwh != null ? (
         <MetricRow
-          label={t('huaweiTotalsCons')}
+          label={t("huaweiTotalsCons")}
           value={stats.consKwh}
           unit="kWh"
           color={BAR_COLORS.cons}
@@ -126,7 +144,7 @@ function TotalsMetrics({ stats, fmt, t, note, exact = false }) {
       ) : null}
       {stats.pvKwh != null ? (
         <MetricRow
-          label={t('huaweiTotalsPvGen')}
+          label={t("huaweiTotalsPvGen")}
           value={stats.pvKwh}
           unit="kWh"
           color={BAR_COLORS.pv}
@@ -137,7 +155,7 @@ function TotalsMetrics({ stats, fmt, t, note, exact = false }) {
       ) : null}
       {stats.gridKwh != null ? (
         <MetricRow
-          label={t('huaweiTotalsGridImport')}
+          label={t("huaweiTotalsGridImport")}
           value={stats.gridKwh}
           unit="kWh"
           color={BAR_COLORS.import}
@@ -156,41 +174,41 @@ function TotalsMetrics({ stats, fmt, t, note, exact = false }) {
 }
 
 const TAB_LABEL_FALLBACK = {
-  day: 'Day',
-  month: 'Month',
-  year: 'Year',
+  day: "Day",
+  month: "Month",
+  year: "Year",
 };
 
 function shiftByPeriod(isoDate, period, delta) {
-  const raw = String(isoDate || '').trim();
+  const raw = String(isoDate || "").trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
   const d = new Date(`${raw}T00:00:00Z`);
   if (Number.isNaN(d.getTime())) return raw;
-  if (period === 'month') d.setUTCMonth(d.getUTCMonth() + delta);
-  else if (period === 'year') d.setUTCFullYear(d.getUTCFullYear() + delta);
+  if (period === "month") d.setUTCMonth(d.getUTCMonth() + delta);
+  else if (period === "year") d.setUTCFullYear(d.getUTCFullYear() + delta);
   else d.setUTCDate(d.getUTCDate() + delta);
   const y = d.getUTCFullYear();
-  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(d.getUTCDate()).padStart(2, '0');
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
 
 function monthValueFromIso(isoDate) {
-  const raw = String(isoDate || '').trim();
-  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw.slice(0, 7) : '';
+  const raw = String(isoDate || "").trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw.slice(0, 7) : "";
 }
 
 function yearValueFromIso(isoDate) {
-  const raw = String(isoDate || '').trim();
-  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw.slice(0, 4) : '';
+  const raw = String(isoDate || "").trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw.slice(0, 4) : "";
 }
 
 /** Today in local time as YYYY-MM-DD — used as the upper bound for date selection. */
 function todayLocalIso() {
   const d = new Date();
   const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
 
@@ -201,13 +219,13 @@ function todayLocalIso() {
  * - year: must be in a year ≤ current year
  */
 function clampToToday(isoDate, period) {
-  const raw = String(isoDate || '').trim();
+  const raw = String(isoDate || "").trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
   const today = todayLocalIso();
-  if (period === 'day') {
+  if (period === "day") {
     return raw > today ? today : raw;
   }
-  if (period === 'month') {
+  if (period === "month") {
     return raw.slice(0, 7) > today.slice(0, 7) ? today : raw;
   }
   // year
@@ -216,16 +234,22 @@ function clampToToday(isoDate, period) {
 
 /** True if `isoDate` is already at or beyond today for the given period (next-step disabled). */
 function isAtOrAfterToday(isoDate, period) {
-  const raw = String(isoDate || '').trim();
+  const raw = String(isoDate || "").trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return false;
   const today = todayLocalIso();
-  if (period === 'day') return raw >= today;
-  if (period === 'month') return raw.slice(0, 7) >= today.slice(0, 7);
+  if (period === "day") return raw >= today;
+  if (period === "month") return raw.slice(0, 7) >= today.slice(0, 7);
   return raw.slice(0, 4) >= today.slice(0, 4);
 }
 
-export default function HuaweiTotalsPanel({ stationCode, tradeDay, apiUrl, t, getBcp47Locale }) {
-  const [activeTab, setActiveTab] = useState('day');
+export default function HuaweiTotalsPanel({
+  stationCode,
+  tradeDay,
+  apiUrl,
+  t,
+  getBcp47Locale,
+}) {
+  const [activeTab, setActiveTab] = useState("day");
   const [selectedDate, setSelectedDate] = useState(tradeDay);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -242,26 +266,30 @@ export default function HuaweiTotalsPanel({ stationCode, tradeDay, apiUrl, t, ge
       setLoading(true);
       setError(null);
       try {
-        const q = new URLSearchParams({ stationCodes: stationCode, period: tab, date: dateIso });
+        const q = new URLSearchParams({
+          stationCodes: stationCode,
+          period: tab,
+          date: dateIso,
+        });
         const r = await fetch(apiUrl(`/api/huawei/station-energy?${q}`), {
-          cache: 'no-store',
+          cache: "no-store",
           signal: ctrl.signal,
         });
         const json = await r.json();
         if (ctrl.signal.aborted) return;
         if (!json.ok) {
-          if (json.northboundRateLimited) setError('rateLimited');
-          else if (!json.configured) setError('notConfigured');
-          else if (json.reason === 'no_data_yet') setError('noDataYet');
-          else setError('error');
+          if (json.northboundRateLimited) setError("rateLimited");
+          else if (!json.configured) setError("notConfigured");
+          else if (json.reason === "no_data_yet") setError("noDataYet");
+          else setError("error");
           setData(null);
         } else {
           setData(json);
           setError(null);
         }
       } catch (e) {
-        if (e.name === 'AbortError') return;
-        setError('error');
+        if (e.name === "AbortError") return;
+        setError("error");
         setData(null);
       } finally {
         setLoading(false);
@@ -280,7 +308,8 @@ export default function HuaweiTotalsPanel({ stationCode, tradeDay, apiUrl, t, ge
   useEffect(() => {
     if (data?.huaweiCloudRateLimited !== true) return undefined;
     const sec = Number(data.retryAfterSec);
-    const waitMs = (Number.isFinite(sec) && sec > 0 ? Math.min(sec, 90) : 60) * 1000;
+    const waitMs =
+      (Number.isFinite(sec) && sec > 0 ? Math.min(sec, 90) : 60) * 1000;
     const id = setTimeout(() => {
       fetchTotals(activeTab, selectedDate);
     }, waitMs);
@@ -294,68 +323,87 @@ export default function HuaweiTotalsPanel({ stationCode, tradeDay, apiUrl, t, ge
   const bcp47 = getBcp47Locale();
   const fmt = kwhFmt(bcp47);
 
-  const openEms = useMemo(() => originPercents(kwhTriple(data?.openEms)), [data]);
-  const huaweiCloud = useMemo(() => originPercents(kwhTriple(data?.huaweiCloud)), [data]);
+  const openEms = useMemo(
+    () => originPercents(kwhTriple(data?.openEms)),
+    [data],
+  );
+  const huaweiCloud = useMemo(
+    () => originPercents(kwhTriple(data?.huaweiCloud)),
+    [data],
+  );
   const cloudRateLimited = data?.huaweiCloudRateLimited === true;
   const hasCoreRows =
-    openEms.hasRows || huaweiCloud.hasRows || data?.huaweiCloudError === true || cloudRateLimited;
+    openEms.hasRows ||
+    huaweiCloud.hasRows ||
+    data?.huaweiCloudError === true ||
+    cloudRateLimited;
 
   function tabLabel(tab) {
-    const key = tab === 'day' ? 'huaweiTotalsTabDay' : tab === 'month' ? 'huaweiTotalsTabMonth' : 'huaweiTotalsTabYear';
-    const raw = String(t(key) || '').trim();
+    const key =
+      tab === "day"
+        ? "huaweiTotalsTabDay"
+        : tab === "month"
+          ? "huaweiTotalsTabMonth"
+          : "huaweiTotalsTabYear";
+    const raw = String(t(key) || "").trim();
     if (!raw || raw === key) return TAB_LABEL_FALLBACK[tab];
     return raw;
   }
 
-  const dateInputType = activeTab === 'day' ? 'date' : activeTab === 'month' ? 'month' : 'number';
-  const dateInputValue = activeTab === 'day'
-    ? selectedDate
-    : activeTab === 'month'
-      ? monthValueFromIso(selectedDate)
-      : yearValueFromIso(selectedDate);
+  const dateInputType =
+    activeTab === "day" ? "date" : activeTab === "month" ? "month" : "number";
+  const dateInputValue =
+    activeTab === "day"
+      ? selectedDate
+      : activeTab === "month"
+        ? monthValueFromIso(selectedDate)
+        : yearValueFromIso(selectedDate);
 
   // Upper bounds prevent picking a date in the future via the native picker.
   const today = todayLocalIso();
-  const dateInputMax = activeTab === 'day'
-    ? today
-    : activeTab === 'month'
-      ? today.slice(0, 7)
-      : today.slice(0, 4);
-  const dateInputMin = activeTab === 'year' ? '2000' : undefined;
+  const dateInputMax =
+    activeTab === "day"
+      ? today
+      : activeTab === "month"
+        ? today.slice(0, 7)
+        : today.slice(0, 4);
+  const dateInputMin = activeTab === "year" ? "2000" : undefined;
   const nextDisabled = isAtOrAfterToday(selectedDate, activeTab);
 
   function handleDateInputChange(nextRaw) {
-    const raw = String(nextRaw || '').trim();
+    const raw = String(nextRaw || "").trim();
     if (!raw) return;
-    if (activeTab === 'day') {
+    if (activeTab === "day") {
       if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-        setSelectedDate(clampToToday(raw, 'day'));
+        setSelectedDate(clampToToday(raw, "day"));
       }
       return;
     }
-    if (activeTab === 'month') {
+    if (activeTab === "month") {
       if (/^\d{4}-\d{2}$/.test(raw)) {
-        setSelectedDate(clampToToday(`${raw}-01`, 'month'));
+        setSelectedDate(clampToToday(`${raw}-01`, "month"));
       }
       return;
     }
     if (/^\d{4}$/.test(raw)) {
-      setSelectedDate(clampToToday(`${raw}-01-01`, 'year'));
+      setSelectedDate(clampToToday(`${raw}-01-01`, "year"));
     }
   }
 
   return (
     <div className="hw-totals">
       <div className="hw-totals__header">
-        <span className="hw-totals__title">{t('huaweiTotalsTitle')}</span>
+        <span className="hw-totals__title">{t("huaweiTotalsTitle")}</span>
         <div className="hw-totals__controls">
           <div className="hw-totals__date-wrap">
             <button
               type="button"
               className="hw-totals__date-nav"
-              aria-label={t('damPrevDay')}
-              title={t('damPrevDay')}
-              onClick={() => setSelectedDate(prev => shiftByPeriod(prev, activeTab, -1))}
+              aria-label={t("damPrevDay")}
+              title={t("damPrevDay")}
+              onClick={() =>
+                setSelectedDate((prev) => shiftByPeriod(prev, activeTab, -1))
+              }
             >
               <span aria-hidden="true">‹</span>
             </button>
@@ -363,8 +411,8 @@ export default function HuaweiTotalsPanel({ stationCode, tradeDay, apiUrl, t, ge
               type={dateInputType}
               className="hw-totals__date-input"
               value={dateInputValue}
-              aria-label={t('damDateLabel')}
-              title={t('damOpenDatePickerAria')}
+              aria-label={t("damDateLabel")}
+              title={t("damOpenDatePickerAria")}
               onChange={(e) => handleDateInputChange(e.target.value)}
               min={dateInputMin}
               max={dateInputMax}
@@ -372,12 +420,14 @@ export default function HuaweiTotalsPanel({ stationCode, tradeDay, apiUrl, t, ge
             <button
               type="button"
               className="hw-totals__date-nav"
-              aria-label={t('damNextDay')}
-              title={t('damNextDay')}
+              aria-label={t("damNextDay")}
+              title={t("damNextDay")}
               disabled={nextDisabled}
               aria-disabled={nextDisabled}
               onClick={() =>
-                setSelectedDate(prev => clampToToday(shiftByPeriod(prev, activeTab, 1), activeTab))
+                setSelectedDate((prev) =>
+                  clampToToday(shiftByPeriod(prev, activeTab, 1), activeTab),
+                )
               }
             >
               <span aria-hidden="true">›</span>
@@ -390,7 +440,7 @@ export default function HuaweiTotalsPanel({ stationCode, tradeDay, apiUrl, t, ge
                 key={tab}
                 role="tab"
                 aria-selected={activeTab === tab}
-                className={`hw-totals__tab${activeTab === tab ? ' hw-totals__tab--active' : ''}`}
+                className={`hw-totals__tab${activeTab === tab ? " hw-totals__tab--active" : ""}`}
                 onClick={() => setActiveTab(tab)}
               >
                 {tabLabel(tab)}
@@ -400,37 +450,53 @@ export default function HuaweiTotalsPanel({ stationCode, tradeDay, apiUrl, t, ge
         </div>
       </div>
 
-      <div className={`hw-totals__body hw-totals__body--origins${loading ? ' hw-totals__body--loading' : ''}`}>
-        {loading && !hasCoreRows ? <p className="hw-totals__status">{t('huaweiTotalsLoading')}</p> : null}
-        {!loading && error === 'rateLimited' ? (
-          <p className="hw-totals__status hw-totals__status--warn">{t('huaweiTotalsRateLimited')}</p>
+      <div
+        className={`hw-totals__body hw-totals__body--origins${loading ? " hw-totals__body--loading" : ""}`}
+      >
+        {loading && !hasCoreRows ? (
+          <p className="hw-totals__status">{t("huaweiTotalsLoading")}</p>
         ) : null}
-        {!loading && error === 'notConfigured' ? (
-          <p className="hw-totals__status">{t('huaweiTotalsNotConfigured')}</p>
+        {!loading && error === "rateLimited" ? (
+          <p className="hw-totals__status hw-totals__status--warn">
+            {t("huaweiTotalsRateLimited")}
+          </p>
         ) : null}
-        {!loading && error === 'error' ? (
-          <p className="hw-totals__status hw-totals__status--error">{t('huaweiTotalsError')}</p>
+        {!loading && error === "notConfigured" ? (
+          <p className="hw-totals__status">{t("huaweiTotalsNotConfigured")}</p>
         ) : null}
-        {!loading && !hasCoreRows && (error == null || error === 'noDataYet') ? (
-          <p className="hw-totals__status">{t('huaweiTotalsNoData')}</p>
+        {!loading && error === "error" ? (
+          <p className="hw-totals__status hw-totals__status--error">
+            {t("huaweiTotalsError")}
+          </p>
+        ) : null}
+        {!loading &&
+        !hasCoreRows &&
+        (error == null || error === "noDataYet") ? (
+          <p className="hw-totals__status">{t("huaweiTotalsNoData")}</p>
         ) : null}
         {hasCoreRows ? (
           <div className="hw-totals__origins">
-            <OriginBlock title={t('huaweiTotalsOriginOpenEms')}>
+            <OriginBlock title={t("huaweiTotalsOriginOpenEms")}>
               {openEms.hasRows ? (
-                <TotalsMetrics stats={openEms} fmt={fmt} t={t} note={t('kwhCalibrationPrecisionNote')} />
+                <TotalsMetrics stats={openEms} fmt={fmt} t={t} />
               ) : (
-                <p className="hw-totals__status">{t('huaweiTotalsNoData')}</p>
+                <p className="hw-totals__status">{t("huaweiTotalsNoData")}</p>
               )}
             </OriginBlock>
-            <OriginBlock title={t('huaweiTotalsOriginHuaweiCloud')} defaultOpen>
+            <OriginBlock title={t("huaweiTotalsOriginHuaweiCloud")} defaultOpen>
               {huaweiCloud.hasRows ? (
                 <TotalsMetrics stats={huaweiCloud} fmt={fmt} t={t} exact />
               ) : cloudRateLimited ? (
-                <p className="hw-totals__status hw-totals__status--warn">{t('huaweiTotalsRateLimited')}</p>
+                <p className="hw-totals__status hw-totals__status--warn">
+                  {t("huaweiTotalsRateLimited")}
+                </p>
               ) : (
-                <p className={`hw-totals__status${data?.huaweiCloudError ? ' hw-totals__status--error' : ''}`}>
-                  {data?.huaweiCloudError ? t('huaweiTotalsError') : t('huaweiTotalsNoData')}
+                <p
+                  className={`hw-totals__status${data?.huaweiCloudError ? " hw-totals__status--error" : ""}`}
+                >
+                  {data?.huaweiCloudError
+                    ? t("huaweiTotalsError")
+                    : t("huaweiTotalsNoData")}
                 </p>
               )}
             </OriginBlock>

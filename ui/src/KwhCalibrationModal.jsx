@@ -1,14 +1,14 @@
-import { useEffect } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect } from "react";
+import { createPortal } from "react-dom";
 
 export default function KwhCalibrationModal({ open, onConfirm, onDecline, t }) {
   useEffect(() => {
     if (!open) return undefined;
-    const onKey = e => {
-      if (e.key === 'Escape') onDecline();
+    const onKey = (e) => {
+      if (e.key === "Escape") onDecline();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, [open, onDecline]);
 
   if (!open) return null;
@@ -20,22 +20,29 @@ export default function KwhCalibrationModal({ open, onConfirm, onDecline, t }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="pf-kwh-calibration-title"
-        onClick={e => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
       >
         <div className="pf-messenger-panel">
           <h2 id="pf-kwh-calibration-title" className="pf-messenger-title">
-            {t('kwhCalibrationTitle')}
+            {t("kwhCalibrationTitle")}
           </h2>
-          <p className="pf-kwh-calibration-message">{t('kwhCalibrationMessage')}</p>
-          <p className="pf-kwh-calibration-message pf-kwh-calibration-message--note">
-            {t('kwhCalibrationPrecisionNote')}
+          <p className="pf-kwh-calibration-message">
+            {t("kwhCalibrationMessage")}
           </p>
           <div className="pf-roi-modal-actions">
-            <button type="button" className="pf-roi-modal-btn pf-roi-modal-btn--primary" onClick={onConfirm}>
-              {t('kwhCalibrationConfirm')}
+            <button
+              type="button"
+              className="pf-roi-modal-btn pf-roi-modal-btn--primary"
+              onClick={onConfirm}
+            >
+              {t("kwhCalibrationConfirm")}
             </button>
-            <button type="button" className="pf-roi-modal-btn" onClick={onDecline}>
-              {t('kwhCalibrationDecline')}
+            <button
+              type="button"
+              className="pf-roi-modal-btn"
+              onClick={onDecline}
+            >
+              {t("kwhCalibrationDecline")}
             </button>
           </div>
         </div>

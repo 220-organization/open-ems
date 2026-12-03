@@ -217,3 +217,89 @@ async def sum_lost_solar_all_sample_kyiv_days(
             any_computed = True
             total += float(v)
     return total if any_computed else None
+
+
+async def lost_solar_kwh_one_kyiv_day_ubetter(
+    session: AsyncSession,
+    device_sn: str,
+    trade_day: date,
+    *,
+    lat: Optional[float],
+    lon: Optional[float],
+) -> Optional[float]:
+    """Same clipped-PV model as Deye, using ``ubetter_power_sample`` hourly aggregates."""
+    from app.ubetter_power_service import hourly_device_history_for_kyiv_day
+
+    sn = (device_sn or "").strip()
+    if not sn:
+        return None
+    hourly_soc, _grid, _freq, hourly_pv_kwh, _load, _off = await hourly_device_history_for_kyiv_day(
+        session, sn, trade_day
+    )
+    if lat is not None and lon is not None:
+        weights = kyiv_day_hourly_clear_sky_weights(float(lat), float(lon), trade_day)
+    else:
+        weights = _synthetic_midday_clear_sky_weights_24()
+    return _lost_solar_kwh_from_hourly(hourly_soc, hourly_pv_kwh, weights)
+
+
+async def lost_solar_hourly_breakdown_one_kyiv_day_ubetter(
+    session: AsyncSession,
+    device_sn: str,
+    trade_day: date,
+    *,
+    lat: Optional[float],
+    lon: Optional[float],
+) -> Optional[list[tuple[int, float]]]:
+    from app.ubetter_power_service import hourly_device_history_for_kyiv_day
+
+    sn = (device_sn or "").strip()
+    if not sn:
+        return None
+    hourly_soc, _grid, _freq, hourly_pv_kwh, _load, _off = await hourly_device_history_for_kyiv_day(
+        session, sn, trade_day
+    )
+    if lat is not None and lon is not None:
+        weights = kyiv_day_hourly_clear_sky_weights(float(lat), float(lon), trade_day)
+    else:
+        weights = _synthetic_midday_clear_sky_weights_24()
+    return _lost_solar_hourly_breakdown_from_hourly(hourly_soc, hourly_pv_kwh, weights)
+
+
+async def sum_lost_solar_all_sample_kyiv_days_ubetter(
+    session: AsyncSession,
+    device_sn: str,
+    *,
+    lat: Optional[float],
+    lon: Optional[float],
+) -> Optional[float]:
+    """Sum lost-solar kWh over every Kyiv day with ``ubetter_power_sample`` rows for the device."""
+    sn = (device_sn or "").strip()
+    if not sn:
+        return None
+    r = await session.execute(
+        text(
+            """
+            SELECT DISTINCT ((bucket_start AT TIME ZONE 'Europe/Kiev')::date) AS kyiv_d
+            FROM ubetter_power_sample
+            WHERE device_sn = :sn
+            ORDER BY 1
+            """
+        ),
+        {"sn": sn},
+    )
+    day_rows = r.fetchall()
+    if not day_rows:
+        return None
+    total = 0.0
+    any_computed = False
+    for row in day_rows:
+        kyiv_d = row[0]
+        d = kyiv_d.date() if hasattr(kyiv_d, "date") else kyiv_d
+        if not isinstance(d, date):
+            continue
+        v = await lost_solar_kwh_one_kyiv_day_ubetter(session, sn, d, lat=lat, lon=lon)
+        if v is not None:
+            any_computed = True
+            total += float(v)
+    return total if any_computed else None
