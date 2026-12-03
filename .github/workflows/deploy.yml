@@ -1,8 +1,16 @@
 name: Deploy Open EMS
 
+# Push/merge to master (any source branch), main, or preprod → deploy.
+# Overlapping deploys: skip applying a SHA that is no longer branch tip
+# (prevents an older in-flight job from overwriting a newer merge).
 on:
   push:
     branches: [main, master, preprod]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-open-ems-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -65,7 +73,21 @@ jobs:
           host: ${{ secrets.DEPLOY_HOST }}
           user: root
           key: ${{ secrets.PRIVATE_KEY }}
+      - name: Skip apply if this SHA is no longer the branch tip
+        run: |
+          set -euo pipefail
+          BRANCH="${GITHUB_REF_NAME}"
+          git fetch --depth=1 origin "$BRANCH"
+          TIP="$(git rev-parse "origin/$BRANCH")"
+          if [ "$TIP" != "$GITHUB_SHA" ]; then
+            echo "Skipping stale deploy of ${GITHUB_SHA}; origin/${BRANCH} is now ${TIP}"
+            echo "STALE_DEPLOY=1" >> "$GITHUB_ENV"
+          else
+            echo "STALE_DEPLOY=0" >> "$GITHUB_ENV"
+            echo "Deploying tip ${GITHUB_SHA} for ${BRANCH}"
+          fi
       - name: clean remote tree
+        if: env.STALE_DEPLOY == '0'
         uses: fifsky/ssh-action@master
         with:
           command: |
@@ -75,6 +97,7 @@ jobs:
           key: ${{ secrets.PRIVATE_KEY }}
       # appleboy/scp-action may create a directory named like the target and place the file inside it.
       - name: copy archive to server
+        if: env.STALE_DEPLOY == '0'
         uses: appleboy/scp-action@master
         with:
           host: ${{ secrets.DEPLOY_HOST }}
@@ -87,6 +110,7 @@ jobs:
           command_timeout: 30m
           proxy_timeout: 30m
       - name: extract archive on server
+        if: env.STALE_DEPLOY == '0'
         uses: fifsky/ssh-action@master
         with:
           command: |
@@ -113,6 +137,7 @@ jobs:
           user: root
           key: ${{ secrets.PRIVATE_KEY }}
       - name: Write Compose .env on runner (GitHub secrets → server file)
+        if: env.STALE_DEPLOY == '0'
         env:
           B2B_API_BASE_URL: ${{ secrets.B2B_API_BASE_URL }}
           DEYE_API_BASE_URL: ${{ secrets.DEYE_API_BASE_URL }}
@@ -204,6 +229,7 @@ jobs:
       # appleboy/scp-action often creates a *directory* named like the target and nests the file
       # (e.g. /tmp/open-ems-deploy.env/tmp/open-ems-deploy.env). Target /tmp + find covers all cases.
       - name: copy .env to server
+        if: env.STALE_DEPLOY == '0'
         uses: appleboy/scp-action@master
         with:
           host: ${{ secrets.DEPLOY_HOST }}
@@ -215,6 +241,7 @@ jobs:
           timeout: 60s
           command_timeout: 5m
       - name: docker compose up on server
+        if: env.STALE_DEPLOY == '0'
         uses: fifsky/ssh-action@master
         with:
           command: |
