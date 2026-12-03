@@ -566,6 +566,8 @@
   "ubetterTotalsError": "No se pudieron cargar los totales de energía",
   "ubetterTotalsNotConfigured": "Ubetter no configurado",
   "ubetterTotalsNoData": "No hay datos para este periodo",
+  "ubetterTotalsOriginOpenEms": "220 EMS · base de datos",
+  "ubetterTotalsOriginCloud": "Ubetter Cloud · API",
   "seoMetaDescription": "220 EMS — gestión inteligente de la energía para microrredes en Ucrania: solar, BESS y recarga VE. Escenarios automatizados de carga/descarga, arbitraje DAM/IDM (OREE), pronósticos ML de solar y precios, Modbus/MQTT/OPC UA, modo isla, equilibrio de red. Monitorización Deye y Huawei. Autohospedado, código abierto.",
   "seoMetaKeywords": "sistema de gestión inteligente de la energía, EMS de microrred, monitorización BESS, monitorización solar, pronóstico ML de generación solar, pronóstico ML de precios DAM, arbitraje eléctrico, DAM IDM, consumidor activo, modo isla, Modbus MQTT OPC UA, 220 EMS, EMS Ucrania, OREE, equilibrio de red, Deye, Huawei FusionSolar, recarga inteligente, 220-km.com, apoyo al sistema energético de Ucrania",
   "seoOgTitle": "220 EMS — EMS inteligente para microrredes | DAM, IDM, BESS, solar",

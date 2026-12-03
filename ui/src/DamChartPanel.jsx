@@ -4708,6 +4708,9 @@ export default function DamChartPanel({
             apiUrl={apiUrl}
             t={t}
             getBcp47Locale={getBcp47Locale}
+            onTradeDayChange={nextIso =>
+              setTradeDay(clampTradeDayIsoForMarket(nextIso, damMarket))
+            }
           />
         ) : null}
         {(effectiveInverterSn &&

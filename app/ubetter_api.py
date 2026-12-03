@@ -732,6 +732,62 @@ async def get_energy(
     return {"ok": True, "configured": True, "sn": device_sn, "items": rows}
 
 
+def energy_row_name_for_period(period: str, anchor_day: Any) -> str:
+    """
+    Cloud ``/energy`` row ``name`` for day / month / year scopes.
+
+    Day scope (year+month query): name is day-of-month.
+    Month scope (year query): name is month number.
+    Year scope (no params): name is calendar year.
+    """
+    day = anchor_day
+    if period == "day":
+        return str(int(day.day))
+    if period == "month":
+        return str(int(day.month))
+    return str(int(day.year))
+
+
+def _energy_row_name_matches(name: str, target: str) -> bool:
+    raw = (name or "").strip()
+    want = (target or "").strip()
+    if not raw or not want:
+        return False
+    if raw == want:
+        return True
+    # Cloud may return "3" or "03" for day/month names.
+    if raw.isdigit() and want.isdigit():
+        return int(raw) == int(want)
+    return False
+
+
+def pick_energy_cloud_totals(
+    items: Any,
+    *,
+    period: str,
+    anchor_day: Any,
+) -> Optional[dict[str, Optional[float]]]:
+    """
+    Pick charge/discharge kWh for one period from ``get_energy`` items.
+
+    Returns ``{"chargeKwh", "dischargeKwh"}`` or ``None`` when no matching row.
+    """
+    target = energy_row_name_for_period(period, anchor_day)
+    if not isinstance(items, list):
+        return None
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        if not _energy_row_name_matches(name, target):
+            continue
+        return {
+            "chargeKwh": _float_or_none(item.get("totalChargeKwh")),
+            "dischargeKwh": _float_or_none(item.get("totalDischargeKwh")),
+        }
+    return None
+
+
 # EMS Open API run-strategy V2.1 (docs/ubetter-run-strategy-v2.1.md).
 # Each strategy has one parameter block. Slots are writable only for 3 and 7.
 # chargeCtrl lives on strategy 0 (`manual`) only. Device clocks are local; this fleet is in Ukraine.

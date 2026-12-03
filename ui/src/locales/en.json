@@ -595,6 +595,8 @@
   "ubetterTotalsError": "Could not load energy totals",
   "ubetterTotalsNotConfigured": "Ubetter not configured",
   "ubetterTotalsNoData": "No data for this period",
+  "ubetterTotalsOriginOpenEms": "220 EMS · database",
+  "ubetterTotalsOriginCloud": "Ubetter Cloud · API",
   "seoMetaDescription": "220 EMS — smart energy management for microgrids in Ukraine: solar, BESS, and EV charging. Automated charge/discharge scenarios, DAM/IDM arbitrage (OREE), ML solar and price forecasts, Modbus/MQTT/OPC UA, island mode, grid balancing. Deye & Huawei monitoring. Self-hosted, open-source.",
   "seoMetaKeywords": "smart energy management system, microgrid EMS, BESS monitoring, solar plant monitoring, ML solar generation forecast, ML day-ahead price forecast, electricity arbitrage, DAM IDM, active consumer, island mode, Modbus MQTT OPC UA, 220 EMS, EMS Ukraine, OREE, grid balancing, Deye, Huawei FusionSolar, smart charging, 220-km.com, support Ukraine energy system, compare your consumption with neighbor, compare your tariff with neighbor, підтримай енергосистему України, порівняй своє споживання з сусідом, порівняй свій тариф з сусідом",
   "seoOgTitle": "220 EMS — smart EMS for microgrids | DAM, IDM, BESS, solar",

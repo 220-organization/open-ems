@@ -2,7 +2,8 @@
 
 import logging
 from datetime import date as date_cls
-from typing import Optional
+from datetime import datetime, timedelta
+from typing import Literal, Optional
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -11,6 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
+from app.oree_dam_service import KYIV
 from app.ubetter_api import (
     UbetterApiError,
     UbetterAuthError,
@@ -21,6 +23,7 @@ from app.ubetter_api import (
     apply_run_strategy_settings,
     get_run_strategy,
     list_devices,
+    pick_energy_cloud_totals,
     start_manual_charge,
     start_manual_discharge,
     ubetter_configured,
@@ -40,8 +43,69 @@ router = APIRouter(prefix="/api/ubetter", tags=["ubetter"])
 
 _NO_STORE_CACHE = {"Cache-Control": "no-store, max-age=0, must-revalidate"}
 
+SocHistoryPeriod = Literal["day", "month", "year"]
+
 # Power-flow Charge Now / Discharge Now. Same literal as the UI confirm field.
 UBETTER_COMMAND_PASSWORD = "3759"
+
+
+def _period_dates_kyiv(period: SocHistoryPeriod, anchor_day: date_cls) -> list[date_cls]:
+    today_kyiv = datetime.now(KYIV).date()
+    if period == "day":
+        return [anchor_day] if anchor_day <= today_kyiv else []
+    if period == "month":
+        cursor = anchor_day.replace(day=1)
+        out: list[date_cls] = []
+        while cursor.month == anchor_day.month and cursor.year == anchor_day.year:
+            if cursor > today_kyiv:
+                break
+            out.append(cursor)
+            cursor += timedelta(days=1)
+        return out
+    cursor = anchor_day.replace(month=1, day=1)
+    out = []
+    while cursor.year == anchor_day.year:
+        if cursor > today_kyiv:
+            break
+        out.append(cursor)
+        cursor += timedelta(days=1)
+    return out
+
+
+def _sum_from_hourly_arr(arr: list[Optional[float]]) -> tuple[Optional[float], bool]:
+    total = 0.0
+    has_any = False
+    for i in range(24):
+        raw = arr[i] if i < len(arr) else None
+        if raw is None:
+            continue
+        try:
+            num = float(raw)
+        except (TypeError, ValueError):
+            continue
+        if not num or num < 0:
+            num = 0.0
+        total += num
+        has_any = True
+    return (total if has_any else None), has_any
+
+
+def _sum_grid_import_kwh(hourly_grid_w: list[Optional[float]]) -> tuple[Optional[float], bool]:
+    """Mean grid W over a Kyiv hour → import kWh (W/1000 when grid_power_w > 0)."""
+    total = 0.0
+    has_any = False
+    for i in range(24):
+        raw = hourly_grid_w[i] if i < len(hourly_grid_w) else None
+        if raw is None:
+            continue
+        try:
+            w = float(raw)
+        except (TypeError, ValueError):
+            continue
+        if w > 0:
+            total += w / 1000.0
+            has_any = True
+    return (total if has_any else None), has_any
 
 
 def ubetter_command_password_ok(password: Optional[str]) -> bool:
@@ -499,6 +563,132 @@ async def post_power_snapshot_route(db: AsyncSession = Depends(get_db)):
     except Exception as exc:
         logger.exception("POST /api/ubetter/power-snapshot — failed: %s", exc)
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.get("/soc-history-totals")
+async def get_soc_history_totals_route(
+    sn: str = Query(..., min_length=1, max_length=128, description="Ubetter device serial number"),
+    period: SocHistoryPeriod = Query(
+        "day",
+        description="Aggregation period: day, month, or year (Kyiv calendar boundaries).",
+    ),
+    date: str = Query(
+        ...,
+        min_length=10,
+        max_length=10,
+        pattern=r"^\d{4}-\d{2}-\d{2}$",
+        description="Anchor calendar day YYYY-MM-DD (Kyiv).",
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Open EMS consumption/PV/import from ``ubetter_power_sample``, plus Ubetter cloud
+    charge/discharge for the same day/month/year (``ubetterCloud``).
+    """
+    if not ubetter_configured():
+        return JSONResponse(
+            content={
+                "ok": False,
+                "configured": False,
+                "sn": sn,
+                "period": period,
+                "date": date,
+                "consumptionKwh": None,
+                "generationKwh": None,
+                "importKwh": None,
+                "daysRequested": 0,
+                "daysWithData": 0,
+                "ubetterCloud": None,
+                "ubetterCloudError": False,
+            },
+            headers=_NO_STORE_CACHE,
+        )
+    try:
+        anchor_day = date_cls.fromisoformat(date)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid date; use YYYY-MM-DD") from exc
+
+    device_sn = sn.strip()
+    period_days = _period_dates_kyiv(period, anchor_day)
+    sum_cons = 0.0
+    sum_gen = 0.0
+    sum_import = 0.0
+    any_cons = False
+    any_gen = False
+    any_import = False
+    days_with_data = 0
+    try:
+        for day in period_days:
+            (
+                _soc,
+                hourly_grid_w,
+                _freq,
+                hourly_pv_kwh,
+                hourly_load_kwh,
+                _off,
+            ) = await hourly_device_history_for_kyiv_day(db, device_sn, day)
+            day_has_data = False
+            cons, has_cons = _sum_from_hourly_arr(hourly_load_kwh)
+            if has_cons and cons is not None:
+                sum_cons += cons
+                any_cons = True
+                day_has_data = True
+            gen, has_gen = _sum_from_hourly_arr(hourly_pv_kwh)
+            if has_gen and gen is not None:
+                sum_gen += gen
+                any_gen = True
+                day_has_data = True
+            imp, has_imp = _sum_grid_import_kwh(hourly_grid_w)
+            if has_imp and imp is not None:
+                sum_import += imp
+                any_import = True
+                day_has_data = True
+            if day_has_data:
+                days_with_data += 1
+    except Exception as exc:
+        logger.exception("GET /api/ubetter/soc-history-totals — Open EMS samples failed: %s", exc)
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    ubetter_cloud = None
+    ubetter_cloud_error = False
+    try:
+        year = f"{anchor_day.year:04d}"
+        month = f"{anchor_day.month:02d}"
+        if period == "day":
+            energy_body = await get_energy(device_sn, year=year, month=month)
+        elif period == "month":
+            energy_body = await get_energy(device_sn, year=year)
+        else:
+            energy_body = await get_energy(device_sn)
+        if not energy_body.get("ok"):
+            ubetter_cloud_error = True
+        else:
+            ubetter_cloud = pick_energy_cloud_totals(
+                energy_body.get("items"),
+                period=period,
+                anchor_day=anchor_day,
+            )
+    except Exception as exc:
+        _log_ubetter_route_error("GET /api/ubetter/soc-history-totals cloud energy", exc)
+        ubetter_cloud_error = True
+
+    return JSONResponse(
+        content={
+            "ok": True,
+            "configured": True,
+            "sn": device_sn,
+            "period": period,
+            "date": date,
+            "consumptionKwh": sum_cons if any_cons else None,
+            "generationKwh": sum_gen if any_gen else None,
+            "importKwh": sum_import if any_import else None,
+            "daysRequested": len(period_days),
+            "daysWithData": days_with_data,
+            "ubetterCloud": ubetter_cloud,
+            "ubetterCloudError": ubetter_cloud_error,
+        },
+        headers=_NO_STORE_CACHE,
+    )
 
 
 @router.get("/energy")

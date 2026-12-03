@@ -54,6 +54,8 @@
   "ubetterCommandContinuesBackground": "The ESS continues until the target SoC is reached (manual run-strategy).",
   "ubetterChargePartial": "{{from}}% → {{to}}%. Manual charge accepted by Ubetter cloud.",
   "ubetterDischargePartial": "{{from}}% → {{to}}%. Manual discharge accepted by Ubetter cloud.",
+  "ubetterTotalsOriginOpenEms": "220 EMS · database",
+  "ubetterTotalsOriginCloud": "Ubetter Cloud · API",
   "deyeWritePinLabel": "Wechselrichter-PIN",
   "deyeWritePinMissing": "Bitte Wechselrichter-PIN eingeben.",
   "deyeWritePinConfirm": "Bestätigen",

@@ -596,6 +596,8 @@
   "ubetterTotalsError": "Не вдалось завантажити",
   "ubetterTotalsNotConfigured": "Ubetter не налаштовано",
   "ubetterTotalsNoData": "Немає даних за цей період",
+  "ubetterTotalsOriginOpenEms": "220 EMS · база",
+  "ubetterTotalsOriginCloud": "Ubetter Cloud · API",
   "seoMetaDescription": "220 EMS — система розумного керування енергією для мікромереж в Україні: СЕС, BESS та зарядка EV. Автоматизоване сценарне керування заряд/розряд, арбітраж на РДН та ВДР (OREE), ML-прогноз сонячної генерації та цін РДН, Modbus/MQTT/OPC UA, острівний режим, балансування ОЕС. Моніторинг Deye, Huawei. Self-hosted, open-source.",
   "seoMetaKeywords": "система розумного керування енергією, мікромережа EMS, BESS моніторинг, моніторинг СЕС, ML-прогноз сонячної генерації, ML-прогноз цін РДН, арбітраж РДН ВДР, активний споживач, острівний режим, Modbus MQTT OPC UA, 220 EMS, EMS Україна, РДН, ВДР, OREE, ОЕС України, Deye, Huawei FusionSolar, VPP, розумна зарядка, 220-km.com, балансування ОЕС, grid balancing, підтримай енергосистему України, порівняй своє споживання з сусідом, порівняй свій тариф з сусідом",
   "seoOgTitle": "220 EMS — smart EMS для мікромереж | РДН, ВДР, BESS, СЕС",

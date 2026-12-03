@@ -3800,13 +3800,21 @@ export default function PowerFlowPage({
     const q = new URLSearchParams({ months: "12" });
     const sn = selInverterSn?.trim();
     const hw = selHuaweiStationCode?.trim();
+    const ub = selUbetterSn?.trim();
     const gl = selGridlabDeviceId?.trim();
     if (selEvPortsAcdc) q.set("evPortsAcdc", selEvPortsAcdc);
     else if (sn) q.set("deviceSn", sn);
     else if (hw) q.set("huaweiStationCode", hw);
+    else if (ub) q.set("ubetterSn", ub);
     else if (gl) q.set("gridlabDeviceId", gl);
     return apiUrl(`/api/power-flow/monthly-retail-tariff-bars?${q}`);
-  }, [selInverterSn, selHuaweiStationCode, selGridlabDeviceId, selEvPortsAcdc]);
+  }, [
+    selInverterSn,
+    selHuaweiStationCode,
+    selUbetterSn,
+    selGridlabDeviceId,
+    selEvPortsAcdc,
+  ]);
   const gridBalancingChartFetchUrl = useMemo(() => {
     const q = new URLSearchParams({ months: "12" });
     const sn = selInverterSn?.trim();
@@ -7444,6 +7452,11 @@ export default function PowerFlowPage({
         const q = new URLSearchParams({ huaweiStationCode: hw });
         return apiUrl(`/api/power-flow/landing-totals?${q}`);
       }
+      const ub = selUbetterSn.trim();
+      if (ub) {
+        const q = new URLSearchParams({ ubetterSn: ub });
+        return apiUrl(`/api/power-flow/landing-totals?${q}`);
+      }
       const gl = selGridlabDeviceId.trim();
       if (gl) {
         const q = new URLSearchParams({ gridlabDeviceId: gl });
@@ -7494,6 +7507,7 @@ export default function PowerFlowPage({
   }, [
     selInverterSn,
     selHuaweiStationCode,
+    selUbetterSn,
     selGridlabDeviceId,
     selEvPortsAcdc,
     inverterListReady,
