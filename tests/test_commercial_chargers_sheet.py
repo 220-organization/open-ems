@@ -15,6 +15,7 @@ from app.routers.commercial_chargers import (
     parse_eport_dc_csv,
     parse_grasen_csv,
     parse_infi_csv,
+    parse_octa_csv,
     parse_ugv_csv,
 )
 
@@ -164,7 +165,9 @@ def test_build_facets_mixed_brands():
     eltis = parse_eltis_csv(eltis_path.read_text(encoding="utf-8-sig"))
     grasen_path = Path(__file__).resolve().parents[1] / "app" / "data" / "grasen_commercial_chargers.csv"
     grasen = parse_grasen_csv(grasen_path.read_text(encoding="utf-8-sig"))
-    merged = _merge_catalog(eds, ugv, eport, infi, eltis, grasen)
+    octa_path = Path(__file__).resolve().parents[1] / "app" / "data" / "octa_commercial_chargers.csv"
+    octa = parse_octa_csv(octa_path.read_text(encoding="utf-8-sig"))
+    merged = _merge_catalog(eds, ugv, eport, infi, eltis, grasen, octa)
     facets = _build_facets(merged["products"])
     assert facets["brands"] == [
         "Eltis",
@@ -173,6 +176,7 @@ def test_build_facets_mixed_brands():
         "E-port",
         "Infi Power",
         "Grasen",
+        "Octa",
     ]
     assert facets["layouts"] == ["station", "station_dcdc", "split", "split_dcdc"]
     assert facets["warranty_years"] == [1, 2, 3]
@@ -185,6 +189,7 @@ def test_build_facets_mixed_brands():
         + infi["count"]
         + eltis["count"]
         + grasen["count"]
+        + octa["count"]
     )
     assert any(p["brand"] == "UGV Chargers" for p in merged["products"])
     assert any(p["brand"] == "EDS Chargers" for p in merged["products"])
@@ -192,6 +197,7 @@ def test_build_facets_mixed_brands():
     assert any(p["brand"] == "Infi Power" for p in merged["products"])
     assert any(p["brand"] == "Eltis" for p in merged["products"])
     assert any(p["brand"] == "Grasen" for p in merged["products"])
+    assert any(p["brand"] == "Octa" for p in merged["products"])
     by_sku = {p["sku"]: p for p in merged["products"]}
     assert by_sku["GSCS240RY2-EG"]["link"] == "https://220-km.com/startMany?ports=629%2C636"
     assert by_sku["GSCS240RY2-EG"]["layout"] == "station"
@@ -360,3 +366,44 @@ def test_eport_prices_to_usd_uses_nbu_rate():
     # Without a rate, leave UAH as-is.
     same = eport_prices_to_usd(raw, None)
     assert same["products"][0]["currency"] == "UAH"
+
+
+def test_parse_octa_csv_snapshot():
+    path = Path(__file__).resolve().parents[1] / "app" / "data" / "octa_commercial_chargers.csv"
+    payload = parse_octa_csv(path.read_text(encoding="utf-8-sig"))
+    assert payload["count"] == 29
+    assert payload["source"] == "octa.energy"
+    by_sku = {p["sku"]: p for p in payload["products"]}
+
+    socket = by_sku["OCTA-1694"]
+    assert socket["brand"] == "Octa"
+    assert socket["series"] == "Smart Wall"
+    assert socket["form"] == "single"
+    assert socket["power_kw"] == 7.0
+    assert socket["power_bucket"] is None
+    assert socket["config"] == "1 AC"
+    assert socket["connectors"] == ["Type 2"]
+    assert socket["price"] == 980.0
+    assert socket["currency"] == "USD"
+    assert socket["warranty_years"] == 1
+    assert socket["lead_time"] == "2w"
+    assert socket["image"] == "/static/commercial-chargers/octa-smart-wall-socket-1.webp"
+    assert socket["link"] == "https://www.octa.energy/en/product/octa-smart-wall/"
+    assert catalog_layout(socket) == "station"
+
+    dual = by_sku["OCTA-1704"]
+    assert dual["power_kw"] == 22.0
+    assert dual["power_bucket"] is None
+    assert dual["config"] == "2 AC"
+    assert dual["price"] == 1555.0
+
+    gbt = by_sku["OCTA-1737"]
+    assert gbt["connectors"] == ["GB/T"]
+    assert gbt["price"] == 1015.0
+
+    mixed = by_sku["OCTA-1714"]
+    assert mixed["connectors"] == ["Type 2", "Type 1"]
+    assert mixed["config"] == "3 AC"
+    assert mixed["power_kw"] == 22.0
+    assert mixed["price"] == 1990.0
+    assert payload["facets"]["brands"] == ["Octa"]

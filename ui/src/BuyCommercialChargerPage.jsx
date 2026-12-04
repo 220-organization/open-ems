@@ -37,7 +37,7 @@ const LAYOUT_IDS = ["station", "station_dcdc", "split", "split_dcdc"];
 const WARRANTY_YEARS = ["1", "2", "3"];
 const DOWNTIME_IDS = ["48h", "5d", "10d"];
 const MANAGER_IDS = ["yes", "no"];
-const BRAND_IDS = ["eltis", "eds", "ugv", "eport", "infi", "grasen"];
+const BRAND_IDS = ["eltis", "eds", "ugv", "eport", "infi", "grasen", "octa"];
 const BRAND_LABEL = {
   eds: "EDS Chargers",
   ugv: "UGV Chargers",
@@ -45,6 +45,7 @@ const BRAND_LABEL = {
   infi: "Infi Power",
   eltis: "Eltis",
   grasen: "Grasen",
+  octa: "Octa",
 };
 
 function apiUrl(path) {
@@ -248,6 +249,7 @@ function downtimeLabel(id, t) {
 
 function leadTimeLabel(id, t) {
   if (id === "now") return t("commercialChargerLeadTimeNow");
+  if (id === "2w") return t("commercialChargerLeadTime2w");
   if (id === "2m") return t("commercialChargerLeadTime2m");
   if (id === "35d") return t("commercialChargerLeadTime35d");
   // Catalog is built to order; fall back to the EDS default when the feed omits it.
@@ -274,6 +276,7 @@ function brandFilterValue(item) {
   if (b.includes("ugv")) return "ugv";
   if (b.includes("e-port") || b.includes("eport")) return "eport";
   if (b.includes("grasen")) return "grasen";
+  if (b.includes("octa")) return "octa";
   if (b.includes("eds")) return "eds";
   return "";
 }

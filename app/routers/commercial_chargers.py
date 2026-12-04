@@ -1,4 +1,4 @@
-"""Commercial DC EV chargers catalog — EDS, UGV, E-port, Infi Power, Eltis, and Grasen."""
+"""Commercial EV chargers catalog — EDS, UGV, E-port, Infi Power, Eltis, Grasen, and Octa."""
 
 from __future__ import annotations
 
@@ -33,6 +33,8 @@ _EPORT_CSV = Path(__file__).resolve().parents[1] / "data" / "eport_commercial_ch
 _INFI_CSV = Path(__file__).resolve().parents[1] / "data" / "infi_commercial_chargers.csv"
 _ELTIS_CSV = Path(__file__).resolve().parents[1] / "data" / "eltis_commercial_chargers.csv"
 _GRASEN_CSV = Path(__file__).resolve().parents[1] / "data" / "grasen_commercial_chargers.csv"
+_OCTA_CSV = Path(__file__).resolve().parents[1] / "data" / "octa_commercial_chargers.csv"
+_OCTA_CATALOG_URL = "https://www.octa.energy/en/commercial-stations/"
 _GRASEN_STATION_URL = "https://220-km.com/startMany?ports=629%2C636"
 _CATALOG_URL = "https://eds-chargers.com/en/products/"
 _UGV_CATALOG_URL = "https://ugv.ua"
@@ -141,6 +143,7 @@ _BRAND_ORDER = {
     "E-port": 3,
     "Infi Power": 4,
     "Grasen": 5,
+    "Octa": 6,
 }
 
 # Infi Power IDS via Grid Energy: 36-month warranty, shipment in 35 days.
@@ -152,6 +155,12 @@ _INFI_SERVICE = {
 # Eltis Master lists a 24-month warranty. Prices on the site exclude VAT.
 _ELTIS_SERVICE = {
     "warranty_years": 2,
+}
+
+# Octa commercial Smart Wall: 12-month warranty, shipment up to 2 weeks.
+_OCTA_SERVICE = {
+    "warranty_years": 1,
+    "lead_time": "2w",
 }
 
 
@@ -398,6 +407,8 @@ def _connectors_from_csv(raw: str) -> list[str]:
             label = "NACS"
         elif key in ("TYPE2", "TYPE 2", "T22"):
             label = "Type 2"
+        elif key in ("TYPE1",):
+            label = "Type 1"
         else:
             label = s
         if label not in out:
@@ -925,6 +936,63 @@ def parse_grasen_csv(csv_text: str) -> dict[str, Any]:
     }
 
 
+def parse_octa_csv(csv_text: str) -> dict[str, Any]:
+    """Parse the Octa Smart Wall commercial snapshot (USD list prices).
+
+    Each row is one variation from octa.energy. Shipment is up to 2 weeks.
+    ``power_kw`` is the highest port rating (7 or 22), not the sum of ports,
+    so these AC wallboxes stay below the 40 kW DC catalog chips.
+    """
+    reader = csv.DictReader(io.StringIO(csv_text or ""))
+    products: list[dict[str, Any]] = []
+    for row in reader:
+        sku = (row.get("sku") or "").strip()
+        if not sku:
+            continue
+        power_kw = _parse_number(row.get("power_kw"))
+        price = _parse_number(row.get("price_usd"))
+        connectors = _connectors_from_csv(row.get("connectors") or "")
+        title = (row.get("title") or "").strip() or sku
+        link = (row.get("link") or "").strip() or _OCTA_CATALOG_URL
+        series = (row.get("series") or "").strip() or "Smart Wall"
+        form = (row.get("form") or "single").strip() or "single"
+        image = (row.get("image") or "").strip()
+        family = f"OCTA{int(power_kw)}" if power_kw is not None else "OCTA"
+        products.append(
+            {
+                "id": sku,
+                "sku": sku,
+                "title": title,
+                "brand": "Octa",
+                "series": series,
+                "family": family,
+                "form": form,
+                "config": (row.get("config") or "").strip(),
+                "power_kw": power_kw,
+                "power_bucket": _power_bucket(power_kw, series),
+                "connectors": connectors,
+                "ports": None,
+                "cooling": None,
+                "warranty_years": _OCTA_SERVICE["warranty_years"],
+                "warranty_downtime": None,
+                "dedicated_manager": None,
+                "lead_time": _OCTA_SERVICE["lead_time"],
+                "price": price,
+                "currency": "USD",
+                "image": image,
+                "link": link,
+            }
+        )
+    products.sort(key=lambda p: (p["price"] is None, p["price"] or 0.0, p["title"]))
+    return {
+        "source": "octa.energy",
+        "count": len(products),
+        "products": products,
+        "notes": [],
+        "facets": _build_facets(products),
+    }
+
+
 def _load_eltis_csv() -> str:
     if not _ELTIS_CSV.is_file():
         raise FileNotFoundError(str(_ELTIS_CSV))
@@ -935,6 +1003,12 @@ def _load_grasen_csv() -> str:
     if not _GRASEN_CSV.is_file():
         raise FileNotFoundError(str(_GRASEN_CSV))
     return _GRASEN_CSV.read_text(encoding="utf-8-sig")
+
+
+def _load_octa_csv() -> str:
+    if not _OCTA_CSV.is_file():
+        raise FileNotFoundError(str(_OCTA_CSV))
+    return _OCTA_CSV.read_text(encoding="utf-8-sig")
 
 
 def _merge_catalog(*parts: dict[str, Any]) -> dict[str, Any]:
@@ -988,7 +1062,7 @@ def eport_prices_to_usd(
 
 @router.get("")
 async def list_commercial_chargers(refresh: bool = False) -> dict[str, Any]:
-    """Return EDS, UGV, E-port, Infi Power, Eltis, and Grasen commercial DC chargers."""
+    """Return EDS, UGV, E-port, Infi Power, Eltis, Grasen, and Octa commercial chargers."""
     ttl = max(60, int(settings.COMMERCIAL_CHARGERS_CACHE_TTL_SEC))
     now = time.time()
     if (
@@ -1094,6 +1168,18 @@ async def list_commercial_chargers(refresh: bool = False) -> dict[str, Any]:
             "facets": {},
         }
 
+    try:
+        octa_payload = parse_octa_csv(_load_octa_csv())
+    except (OSError, csv.Error, ValueError) as exc:
+        logger.warning("Octa commercial chargers snapshot missing/invalid: %s", exc)
+        octa_payload = {
+            "source": "octa.energy",
+            "count": 0,
+            "products": [],
+            "notes": [],
+            "facets": {},
+        }
+
     payload = _merge_catalog(
         eltis_payload,
         eds_payload,
@@ -1101,6 +1187,7 @@ async def list_commercial_chargers(refresh: bool = False) -> dict[str, Any]:
         eport_payload,
         infi_payload,
         grasen_payload,
+        octa_payload,
     )
     payload["cached"] = False
     payload["cache_ttl_sec"] = ttl
