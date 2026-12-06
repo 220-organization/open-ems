@@ -656,6 +656,10 @@ def _eport_connectors(raw: str) -> list[str]:
             label = "CHAdeMO"
         elif key in ("NACS", "TESLA"):
             label = "NACS"
+        elif key in ("TYPE1", "T1"):
+            label = "Type 1"
+        elif key in ("TYPE2", "T2"):
+            label = "Type 2"
         else:
             label = s
         if label not in out:
@@ -664,7 +668,13 @@ def _eport_connectors(raw: str) -> list[str]:
 
 
 def parse_eport_dc_csv(csv_text: str) -> dict[str, Any]:
-    """Parse the static E-port/EPG DC charger snapshot (UAH retail prices)."""
+    """Parse the static E-port snapshot.
+
+    DC rows are UAH retail (``price_uah``). An AC row with ``price_usd`` stays
+    in USD and is not run through the NBU conversion. ``power_kw`` on the AC
+    wallbox is the highest port rating so a 7+22 kW unit stays under the 40 kW
+    DC chips.
+    """
     reader = csv.DictReader(io.StringIO(csv_text or ""))
     products: list[dict[str, Any]] = []
     for row in reader:
@@ -673,15 +683,26 @@ def parse_eport_dc_csv(csv_text: str) -> dict[str, Any]:
         if not sku:
             continue
         power_kw = _parse_number(row.get("power_kw"))
-        price = _parse_number(row.get("price_uah"))
-        if price is None:
+        price_usd = _parse_number(row.get("price_usd"))
+        price_uah = _parse_number(row.get("price_uah"))
+        if price_usd is not None:
+            price = price_usd
+            currency = "USD"
+        elif price_uah is not None:
+            price = price_uah
+            currency = "UAH"
+        else:
             continue
+        kind = (row.get("kind") or "").strip().lower()
         connectors = _eport_connectors(row.get("connector") or "")
         line_brand = (row.get("brand") or "").strip()
         image = (row.get("image") or "").strip()
         form = (row.get("form") or "single").strip() or "single"
         ports_raw = (row.get("ports") or "").strip()
-        if ports_raw in _PORT_ORDER:
+        ac = kind == "ac"
+        if ac:
+            ports = None
+        elif ports_raw in _PORT_ORDER:
             ports = ports_raw
         elif form == "split":
             ports = None
@@ -698,11 +719,14 @@ def parse_eport_dc_csv(csv_text: str) -> dict[str, Any]:
         elif form == "dispenser" and power_kw is None:
             bucket_series = "DISPENSER"
         family = f"EPORT{int(power_kw)}" if power_kw is not None else "EPORT"
-        config = (
-            f"{len(connectors)}DC"
-            if connectors
-            else ("SPLIT" if form == "split" else "")
-        )
+        if ac:
+            config = (row.get("config") or "").strip() or "2 AC"
+        else:
+            config = (
+                f"{len(connectors)}DC"
+                if connectors
+                else ("SPLIT" if form == "split" else "")
+            )
         products.append(
             {
                 "id": sku,
@@ -721,9 +745,11 @@ def parse_eport_dc_csv(csv_text: str) -> dict[str, Any]:
                 "warranty_years": None,
                 "warranty_downtime": None,
                 "dedicated_manager": None,
-                "lead_time": eport_lead_time(power_kw),
+                # AC USD quote is the VAT-inclusive price and ships in up to 2 weeks.
+                "lead_time": "2w" if ac and currency == "USD" else eport_lead_time(power_kw),
                 "price": price,
-                "currency": "UAH",
+                "price_vat": price if ac and currency == "USD" else None,
+                "currency": currency,
                 "image": image,
                 "link": _EPORT_CATALOG_URL,
             }
@@ -939,9 +965,12 @@ def parse_grasen_csv(csv_text: str) -> dict[str, Any]:
 def parse_octa_csv(csv_text: str) -> dict[str, Any]:
     """Parse the Octa Smart Wall commercial snapshot (USD list prices).
 
-    Each row is one variation from octa.energy. Shipment is up to 2 weeks.
-    ``power_kw`` is the highest port rating (7 or 22), not the sum of ports,
-    so these AC wallboxes stay below the 40 kW DC catalog chips.
+    Cable outlets only. One port is Type 2 22 kW, or Type 1 7 kW, or GB/T
+    7 kW. Two ports are the Type 2 22+22, Type 2 22 + Type 1 7, and
+    Type 1 7+7 pairs. Three ports are a Type 2 22 kW cable plus two Type 1
+    7 kW cables. Shipment is
+    up to 2 weeks. ``power_kw`` is the highest port rating (7 or 22), not the
+    sum of ports, so these AC wallboxes stay below the 40 kW DC catalog chips.
     """
     reader = csv.DictReader(io.StringIO(csv_text or ""))
     products: list[dict[str, Any]] = []

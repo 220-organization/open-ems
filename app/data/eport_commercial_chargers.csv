@@ -1,4 +1,4 @@
-sku,title,brand,kind,connector,power_kw,phases,cable,price_uah,image,form,ports,mount,ocpp
+sku,title,brand,kind,connector,power_kw,phases,cable,price_uah,image,form,ports,mount,ocpp,price_usd,config
 EPG-EVE040C2-S2-Wall-CCS2-GBT,EPG навісна DC 40 кВт CCS2+GB/T,EPG,dc,CCS2+GB/T,40.0,,,255000.0,/static/chargers/eport/epg-commercial_wall.png,single,2dc,Wall,1
 EPG-EVE060C2-S2-Wall-CCS2-GBT,EPG навісна DC 60 кВт CCS2+GB/T,EPG,dc,CCS2+GB/T,60.0,,,320000.0,/static/chargers/eport/epg-commercial_wall.png,single,2dc,Wall,1
 EPG-EVE080C2-S2-Wall-CCS2-GBT,EPG навісна DC 80 кВт CCS2+GB/T,EPG,dc,CCS2+GB/T,80.0,,,380000.0,/static/chargers/eport/epg-commercial_wall.png,single,2dc,Wall,1
@@ -15,4 +15,5 @@ EPG-EVE300kwNACS+CHAdeMO-Street-NACS-CHAdeMO,EPG диспенсер 300 кВт N
 EPG-EVE300kwCCS2+CCS2-Street-CCS2-CCS2,EPG диспенсер 300 кВт CCS2+CCS2,EPG,dc,CCS2+CCS2,300.0,,,290500.0,/static/chargers/eport/epg-dispenser.png,dispenser,2dc,Street,1
 EPG-EVE300kwGBT+GBT-Street-GBT-GBT,EPG диспенсер 300 кВт GB/T+GB/T,EPG,dc,GB/T+GB/T,300.0,,,234500.0,/static/chargers/eport/epg-dispenser.png,dispenser,2dc,Street,1
 EPG-EVE300kwNACS+CCS2-Street-NACS-CCS2,EPG диспенсер 300 кВт NACS+CCS2,EPG,dc,NACS+CCS2,300.0,,,304500.0,/static/chargers/eport/epg-dispenser.png,dispenser,2dc,Street,1
-EPG-EVE600kwCCS2+GBT-Street-CCS2-GBT,EPG диспенсер 600 кВт CCS2+GB/T,EPG,dc,CCS2+GB/T,600.0,,,508000.0,/static/chargers/eport/epg-dispenser.png,dispenser,2dc,Street,1
+EPG-EVE600kwCCS2+GBT-Street-CCS2-GBT,EPG диспенсер 600 кВт CCS2+GB/T,EPG,dc,CCS2+GB/T,600.0,,,508000.0,/static/chargers/eport/epg-dispenser.png,dispenser,2dc,Street,1,,
+EVEGO-T1-7-T2-22-STAND,EVEGO стійка з тримачем кабеля та станція Type 1 7 кВт + Type 2 22 кВт,EVEGO,ac,Type1+Type2,22.0,,,,"/static/commercial-chargers/evego-t1-t2-stand.jpg",single,,Pedestal,1,1680,2 AC

@@ -90,16 +90,24 @@ function fmtClientUsd(amount) {
   return `${n} $`;
 }
 
+function quoteShowsInStock(p) {
+  return !p?.lead_time || p.lead_time === "now";
+}
+
 function clientQuoteText(p, t) {
   if (!hasClientQuote(p)) return "";
-  return `${t("commercialChargerInStock")}: ${fmtClientUsd(p.price_vat)} ${t("commercialChargerPriceVat")}`;
+  const amount = `${fmtClientUsd(p.price_vat)} ${t("commercialChargerPriceVat")}`;
+  if (!quoteShowsInStock(p)) return amount;
+  return `${t("commercialChargerInStock")}: ${amount}`;
 }
 
 function ClientQuote({ p, t }) {
   if (!hasClientQuote(p)) return null;
   return (
     <div className="cc-price-client">
-      <p className="cc-price-client__label">{t("commercialChargerInStock")}</p>
+      {quoteShowsInStock(p) ? (
+        <p className="cc-price-client__label">{t("commercialChargerInStock")}</p>
+      ) : null}
       <p className="cc-price-client__line">
         <strong>{fmtClientUsd(p.price_vat)}</strong>
         <span className="cc-price-client__vat">

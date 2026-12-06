@@ -245,7 +245,7 @@ def test_eport_commercial_lead_time_rule():
 def test_parse_eport_dc_csv_snapshot():
     path = Path(__file__).resolve().parents[1] / "app" / "data" / "eport_commercial_chargers.csv"
     payload = parse_eport_dc_csv(path.read_text(encoding="utf-8-sig"))
-    assert payload["count"] == 17
+    assert payload["count"] == 18
     by_sku = {p["sku"]: p for p in payload["products"]}
     # <40 kW without OCPP belong on the home catalog
     assert "EPG-EVE020C1-S10-Portable-GBT" not in by_sku
@@ -275,6 +275,22 @@ def test_parse_eport_dc_csv_snapshot():
     assert disp["form"] == "dispenser"
     assert disp["ports"] == "2dc"
     assert disp["lead_time"] == "2m"
+
+    evego = by_sku["EVEGO-T1-7-T2-22-STAND"]
+    assert evego["brand"] == "E-port"
+    assert evego["series"] == "EVEGO"
+    assert evego["currency"] == "USD"
+    assert evego["price"] == 1680.0
+    assert evego["power_kw"] == 22.0
+    assert evego["power_bucket"] is None
+    assert evego["ports"] is None
+    assert evego["config"] == "2 AC"
+    assert evego["connectors"] == ["Type 1", "Type 2"]
+    assert evego["form"] == "single"
+    assert evego["lead_time"] == "2w"
+    assert evego["price_vat"] == 1680.0
+    assert evego["image"] == "/static/commercial-chargers/evego-t1-t2-stand.jpg"
+    assert catalog_layout(evego) == "station"
 
 
 def test_parse_infi_csv_snapshot():
@@ -363,47 +379,69 @@ def test_eport_prices_to_usd_uses_nbu_rate():
     assert wall40["price"] == round(255000.0 / 45.0, 2)
     assert wall40["fx_usd_uah"] == 45.0
     assert converted["fx_usd_uah"] == 45.0
-    # Without a rate, leave UAH as-is.
+    evego = by_sku["EVEGO-T1-7-T2-22-STAND"]
+    assert evego["currency"] == "USD"
+    assert evego["price"] == 1680.0
+    assert "price_uah" not in evego
+    # Without a rate, leave UAH rows in UAH.
     same = eport_prices_to_usd(raw, None)
-    assert same["products"][0]["currency"] == "UAH"
+    same_by_sku = {p["sku"]: p for p in same["products"]}
+    assert same_by_sku["EPG-EVE040C2-S2-Wall-CCS2-GBT"]["currency"] == "UAH"
+    assert same_by_sku["EVEGO-T1-7-T2-22-STAND"]["price"] == 1680.0
 
 
 def test_parse_octa_csv_snapshot():
     path = Path(__file__).resolve().parents[1] / "app" / "data" / "octa_commercial_chargers.csv"
     payload = parse_octa_csv(path.read_text(encoding="utf-8-sig"))
-    assert payload["count"] == 29
+    assert payload["count"] == 7
     assert payload["source"] == "octa.energy"
     by_sku = {p["sku"]: p for p in payload["products"]}
+    assert set(by_sku) == {
+        "OCTA-1736",
+        "OCTA-1737",
+        "OCTA-1739",
+        "OCTA-1741",
+        "OCTA-1742",
+        "OCTA-1745",
+        "OCTA-1748",
+    }
 
-    socket = by_sku["OCTA-1694"]
-    assert socket["brand"] == "Octa"
-    assert socket["series"] == "Smart Wall"
-    assert socket["form"] == "single"
-    assert socket["power_kw"] == 7.0
-    assert socket["power_bucket"] is None
-    assert socket["config"] == "1 AC"
-    assert socket["connectors"] == ["Type 2"]
-    assert socket["price"] == 980.0
-    assert socket["currency"] == "USD"
-    assert socket["warranty_years"] == 1
-    assert socket["lead_time"] == "2w"
-    assert socket["image"] == "/static/commercial-chargers/octa-smart-wall-socket-1.webp"
-    assert socket["link"] == "https://www.octa.energy/en/product/octa-smart-wall/"
-    assert catalog_layout(socket) == "station"
+    one = by_sku["OCTA-1739"]
+    assert one["brand"] == "Octa"
+    assert one["series"] == "Smart Wall"
+    assert one["form"] == "single"
+    assert one["power_kw"] == 7.0
+    assert one["power_bucket"] is None
+    assert one["config"] == "1 AC"
+    assert one["connectors"] == ["Type 1"]
+    assert one["price"] == 1015.0
+    assert one["currency"] == "USD"
+    assert one["warranty_years"] == 1
+    assert one["lead_time"] == "2w"
+    assert one["image"] == "/static/commercial-chargers/octa-smart-wall-cable-1.webp"
+    assert one["link"] == "https://www.octa.energy/en/product/octa-smart-wall-9/"
+    assert "socket" not in one["title"]
+    assert catalog_layout(one) == "station"
 
-    dual = by_sku["OCTA-1704"]
+    dual = by_sku["OCTA-1742"]
     assert dual["power_kw"] == 22.0
     assert dual["power_bucket"] is None
     assert dual["config"] == "2 AC"
-    assert dual["price"] == 1555.0
+    assert dual["connectors"] == ["Type 2", "Type 1"]
+    assert dual["price"] == 1605.0
+    assert "socket" not in dual["title"]
 
     gbt = by_sku["OCTA-1737"]
     assert gbt["connectors"] == ["GB/T"]
+    assert gbt["config"] == "1 AC"
     assert gbt["price"] == 1015.0
 
-    mixed = by_sku["OCTA-1714"]
-    assert mixed["connectors"] == ["Type 2", "Type 1"]
-    assert mixed["config"] == "3 AC"
-    assert mixed["power_kw"] == 22.0
-    assert mixed["price"] == 1990.0
+    triple = by_sku["OCTA-1748"]
+    assert triple["connectors"] == ["Type 2", "Type 1"]
+    assert triple["config"] == "3 AC"
+    assert triple["power_kw"] == 22.0
+    assert triple["price"] == 1950.0
+    assert triple["title"] == (
+        "Octa Smart Wall · Type 2 cable 22 kW + Type 1 cable 7 kW + Type 1 cable 7 kW"
+    )
     assert payload["facets"]["brands"] == ["Octa"]
