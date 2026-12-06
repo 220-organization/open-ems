@@ -1282,7 +1282,7 @@
   "commercialChargerPriceVat": "incl. VAT",
   "commercialChargerCurrency": "Currency",
   "commercialChargerFxNote": "Indicative UAH/USD at NBU {{eur}} UAH/EUR and {{usd}} UAH/USD ({{date}}). Quotes stay in EUR with VAT.",
-  "commercialChargerVatNote": "Prices include VAT. EDS monoblock SKUs include a 5 m cable. Split power units for fewer than 6 dispensers are quoted individually. E-port: available now under 120 kW; 120 kW+ ships in 2 months. Infi Power: 36-month warranty, ships in 35 days. Connector set is chosen per order (CCS2, GB/T, NACS, or CHAdeMO). Eltis: prices exclude VAT, 24-month warranty. The 720 kW DC/DC system is quoted on request. Grasen GSCS240 is $23,000 including VAT, in stock. Grasen 120 kW (ports 3041 and 3042) is $15,400 including VAT, in stock. Octa Smart Wall: AC 7–22 kW, 12-month warranty, ships in up to 2 weeks.",
+  "commercialChargerVatNote": "Prices include VAT. EDS monoblock SKUs include a 5 m cable. Split power units for fewer than 6 dispensers are quoted individually. E-port: available now under 120 kW; 120 kW+ ships in 2 months. Infi Power: 36-month warranty, ships in 35 days. Connector set is chosen per order (CCS2, GB/T, NACS, or CHAdeMO). Eltis: prices exclude VAT, 24-month warranty. The 720 kW DC/DC system is quoted on request. Grasen GSCS240 is $23,000 including VAT, in stock. Grasen 120 kW (ports 3041 and 3042) is $15,400 including VAT, in stock. Octa Smart Wall: AC 7–22 kW, 12-month warranty, ships in up to 2 weeks. EVEGO cable-holder stand and Type 1 7 kW + Type 2 22 kW station: $1,680 including VAT.",
   "adminPageTitle": "Admin",
   "adminPageLead": "Marketplace requests, RDN consultations, and station / BESS buy requests.",
   "adminSectionsAria": "Admin sections",

@@ -90,16 +90,24 @@ function fmtClientUsd(amount) {
   return `${n} $`;
 }
 
+function quoteShowsInStock(p) {
+  return !p?.lead_time || p.lead_time === "now";
+}
+
 function clientQuoteText(p, t) {
   if (!hasClientQuote(p)) return "";
-  return `${t("commercialChargerInStock")}: ${fmtClientUsd(p.price_vat)} ${t("commercialChargerPriceVat")}`;
+  const amount = `${fmtClientUsd(p.price_vat)} ${t("commercialChargerPriceVat")}`;
+  if (!quoteShowsInStock(p)) return amount;
+  return `${t("commercialChargerInStock")}: ${amount}`;
 }
 
 function ClientQuote({ p, t }) {
   if (!hasClientQuote(p)) return null;
   return (
     <div className="cc-price-client">
-      <p className="cc-price-client__label">{t("commercialChargerInStock")}</p>
+      {quoteShowsInStock(p) ? (
+        <p className="cc-price-client__label">{t("commercialChargerInStock")}</p>
+      ) : null}
       <p className="cc-price-client__line">
         <strong>{fmtClientUsd(p.price_vat)}</strong>
         <span className="cc-price-client__vat">
@@ -867,7 +875,7 @@ export default function BuyCommercialChargerPage({ t, locale }) {
 
   useEffect(() => {
     if (!sku || loading || compareSkus.length) return;
-    const el = document.getElementById("selected-charger") || findSkuCard(sku);
+    const el = findSkuCard(sku);
     if (!el) return;
     el.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [sku, loading, filtered.length, compareSkus.length]);
@@ -893,12 +901,6 @@ export default function BuyCommercialChargerPage({ t, locale }) {
     downtime ||
     manager,
   );
-
-  const selected = products.find((p) => p.sku === sku) || null;
-  const shareUrl =
-    selected && typeof window !== "undefined"
-      ? `${window.location.origin}${CATALOG_PATH}?sku=${encodeURIComponent(selected.sku)}`
-      : "";
 
   const selectCharger = (p) => {
     setSku((current) => (current === p.sku ? "" : p.sku));
@@ -1311,49 +1313,6 @@ export default function BuyCommercialChargerPage({ t, locale }) {
 
         {!loading && !error && filtered.length === 0 ? (
           <p className="home-charger-muted">{t("commercialChargerEmpty")}</p>
-        ) : null}
-
-        {selected ? (
-          <section
-            id="selected-charger"
-            className="cc-selected"
-            aria-label={t("commercialChargerSelectedAria")}
-          >
-            <div className="cc-selected__photo">
-              {selected.image ? (
-                <img src={selected.image} alt={selected.title} />
-              ) : (
-                <div className="home-charger-card__placeholder" aria-hidden />
-              )}
-            </div>
-            <div className="cc-selected__body">
-              <h2 className="cc-selected__title">{selected.title}</h2>
-              <ChargerMeta
-                p={selected}
-                t={t}
-                className="cc-selected__meta"
-              />
-              <CatalogPrice
-                p={selected}
-                t={t}
-                locale={locale}
-                displayCurrency={displayCurrency}
-                eurUah={eurUah}
-                usdUah={usdUah}
-                className="cc-selected__price"
-              />
-              <p className="cc-selected__url">{shareUrl}</p>
-              <div className="cc-selected__actions">
-                <button
-                  type="button"
-                  className="home-charger-card__buy"
-                  onClick={() => openBuyRequest(selected)}
-                >
-                  {t("commercialChargerBuy")}
-                </button>
-              </div>
-            </div>
-          </section>
         ) : null}
 
         <div className="home-charger-grid">
