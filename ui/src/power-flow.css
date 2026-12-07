@@ -4784,9 +4784,31 @@ a.pf-node {
   background: rgba(0, 0, 0, 0.65);
 }
 
+/* Tall chart dialogs (monthly tariff rows on a phone) used to be centered in
+   the scrim. Flex centering clips the overflow above the scroll start, so the
+   header — and the close button — sat off-screen and could not be scrolled to.
+   safe center keeps a short dialog centered and pins a tall one to the top. */
+.pf-messenger-scrim.pf-messenger-scrim--220km:has(.pf-peak-hourly-chart-dialog) {
+  align-items: safe center;
+}
+
 .pf-peak-hourly-chart-dialog.pf-messenger-dialog {
   max-width: min(96vw, 1100px);
   width: min(96vw, 1100px);
+  /* Stay inside the scrim padding (16px or the safe area). min-height: 0 lets
+     max-height win over the flex item's content minimum, so the close button
+     remains on screen and the chart scrolls inside the dialog. */
+  min-height: 0;
+  max-height: calc(
+    100vh - max(16px, env(safe-area-inset-top, 0px)) -
+      max(16px, env(safe-area-inset-bottom, 0px))
+  );
+  max-height: calc(
+    100dvh - max(16px, env(safe-area-inset-top, 0px)) -
+      max(16px, env(safe-area-inset-bottom, 0px))
+  );
+  display: flex;
+  flex-direction: column;
 }
 
 .pf-peak-hourly-chart-panel {
@@ -4798,6 +4820,13 @@ a.pf-node {
   border: 1px solid var(--pf-border-strong);
   border-radius: 14px;
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
 }
 
 .pf-peak-hourly-chart-head {
@@ -4806,6 +4835,11 @@ a.pf-node {
   justify-content: space-between;
   gap: 14px;
   margin-bottom: 14px;
+  flex: 0 0 auto;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: inherit;
 }
 
 .pf-peak-hourly-chart-title {
@@ -4821,6 +4855,7 @@ a.pf-node {
   flex-shrink: 0;
   margin: 0;
   padding: 9px 16px;
+  min-height: 44px;
   font-family: var(--pf-font-sans);
   font-size: 13px;
   font-weight: 600;
@@ -4856,8 +4891,10 @@ a.pf-node {
 }
 
 .pf-peak-hourly-chart-scroll {
-  overflow-x: auto;
+  overflow: auto;
   width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
   -webkit-overflow-scrolling: touch;
 }
 
