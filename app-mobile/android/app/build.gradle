@@ -27,7 +27,7 @@ android {
         preprod {
             dimension "env"
             applicationId "com.km220.openems.preprod"
-            resValue "string", "app_name", "Open EMS (preprod)"
+            resValue "string", "app_name", "220 EMS (preprod)"
         }
     }
     signingConfigs {
