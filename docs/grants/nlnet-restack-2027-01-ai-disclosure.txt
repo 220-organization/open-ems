@@ -1,0 +1,26 @@
+NLnet Generative AI disclosure — Open EMS Restack proposal
+Date: 2026-12-07
+Model: Cursor agent (Composer / Auto router). Used for accessibility and drafting speed; final submitter edits answers in own words before send.
+
+USER PROMPT (summary of request):
+"apply us for grant https://nlnet.nl/propose/
+NGI (Next Generation Internet) / NLnet Foundation — Open-Source Energy & Grid Software Grant
+Deadline: Rolling
+NLnet / NGI funds open-source projects improving internet infrastructure, including energy data, smart grid, and open protocols. Grants typically €5K–€50K per project, no equity. Open to international teams including Ukrainian contributors. Rolling applications via NLnet general fund or NGI Zero/Entrust calls. Highly realistic for Open EMS OSS"
+
+WHAT THE ASSISTANT DID:
+1. Fetched https://nlnet.nl/propose/, https://nlnet.nl/funding/, Restack eligibility/news pages.
+2. Noted NGI Zero Commons Fund is closed; active fit is Restack Fund (deadline 2027-01-03 12:00 CET) or Other/open call.
+3. Read Open EMS README and ENTSO-E/GridLab docs in the local repo to ground claims in existing code.
+4. Drafted English plain-text answers for each form field into:
+   open-ems/docs/grants/nlnet-restack-2027-01-open-ems.md
+5. Prepared this disclosure log for the proposal AI field / attachment.
+
+HUMAN ROLE REQUIRED BEFORE SUBMIT:
+- Edit every answer in own words (NLnet policy: proposals should be made by humans).
+- Request security token from token-request@nlnet.nl and validate email on the form.
+- Confirm applicant legal name, email, Individual vs SME.
+- Confirm amount (draft: 48000 EUR at 60 EUR/h).
+
+AI OUTPUT LOCATION:
+Full drafted field answers are in nlnet-restack-2027-01-open-ems.md (same folder). If this disclosure exceeds the 8000-character form field, upload this .txt as the AI disclosure attachment on https://nlnet.nl/propose/.
