@@ -11,6 +11,7 @@ from app.admin_calendar_ics import (
     build_ics,
     calendar_feed_token,
     calendar_feed_token_ok,
+    feed_url,
     google_subscribe_url,
     parse_slot,
 )
@@ -70,3 +71,13 @@ class TestAdminCalendarIcs(unittest.TestCase):
         self.assertTrue(url.startswith("https://calendar.google.com/calendar/u/0/r?cid=webcal%3A%2F%2F"))
         self.assertIn("webcal://220-km.com:9220/api/admin/calendar.ics?token=abc", unquote(url))
         self.assertNotIn("cid=https%3A", url)
+
+    def test_feed_url_revision_is_a_new_google_address(self) -> None:
+        url = feed_url()
+        self.assertIn("/api/admin/calendar.ics?token=", url)
+        self.assertTrue(url.endswith("&v=2"))
+        self.assertNotIn(settings.OPEN_EMS_ADMIN_TOKEN or "open-ems-admin-token", url)
+        subscribed = unquote(google_subscribe_url(url))
+        self.assertIn("webcal://", subscribed)
+        self.assertIn("&v=2", subscribed)
+        self.assertNotIn("cid=https://", subscribed)
