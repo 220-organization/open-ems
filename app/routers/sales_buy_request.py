@@ -35,7 +35,7 @@ class SalesBuyRequestList(BaseModel):
 
 
 class SalesBuyRequestWrite(BaseModel):
-    kind: str = Field(..., description="station | bess | bess_discount")
+    kind: str = Field(..., description="station | bess | bess_discount | b2b")
     name: Optional[str] = Field(None, max_length=200)
     phone: Optional[str] = Field(None, max_length=40)
     slot_label: Optional[str] = Field(None, max_length=64)

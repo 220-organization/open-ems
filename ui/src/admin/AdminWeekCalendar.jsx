@@ -14,6 +14,7 @@ import {
 function eventClass(stylesMap, group, kind) {
   if (group === "station") return stylesMap.weekEventStation;
   if (group === "bess") return stylesMap.weekEventBess;
+  if (group === "b2b") return stylesMap.weekEventCallback;
   if (kind === "payment") return stylesMap.weekEventPayment;
   return stylesMap.weekEventCallback;
 }
@@ -87,6 +88,10 @@ export default function AdminWeekCalendar({
           <li>
             <span className={`${styles.calLegendSwatch} ${styles.calLegendBess}`} />
             {t("adminCalLegendBess")}
+          </li>
+          <li>
+            <span className={`${styles.calLegendSwatch} ${styles.calLegendB2b}`} />
+            {t("adminCalLegendB2b")}
           </li>
         </ul>
       </div>

@@ -117,10 +117,16 @@ export function timesFromSlots(bySlot) {
 
 /** consultation | station | bess */
 export function calendarGroupOf(row) {
-  if (row.calendar_group === "station" || row.calendar_group === "bess" || row.calendar_group === "consultation") {
+  if (
+    row.calendar_group === "station" ||
+    row.calendar_group === "bess" ||
+    row.calendar_group === "consultation" ||
+    row.calendar_group === "b2b"
+  ) {
     return row.calendar_group;
   }
   if (row.kind === "station") return "station";
   if (row.kind === "bess" || row.kind === "bess_discount") return "bess";
+  if (row.kind === "b2b") return "b2b";
   return "consultation";
 }

@@ -188,6 +188,7 @@ export default function AdminPage({ t, locale }) {
       if (row.source === "buy") {
         if (row.kind === "bess") return t("adminBuyKindBess");
         if (row.kind === "bess_discount") return t("adminBuyKindBessDiscount");
+        if (row.kind === "b2b") return t("adminBuyKindB2b");
         return t("adminBuyKindStation");
       }
       return row.kind === "callback" ? t("rdnAdminKindCallback") : t("rdnAdminKindPayment");
