@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import styles from "../AdminPage.module.css";
 import AdminWeekCalendar from "./AdminWeekCalendar";
 
-const KINDS = ["station", "bess", "bess_discount"];
+const KINDS = ["station", "bess", "bess_discount", "b2b"];
 const STATUSES = ["requested", "created", "SUCCESS", "FAILURE"];
 
 function apiBase() {
@@ -40,6 +40,7 @@ function draftFromRow(row) {
 function kindLabel(t, kind) {
   if (kind === "bess") return t("adminBuyKindBess");
   if (kind === "bess_discount") return t("adminBuyKindBessDiscount");
+  if (kind === "b2b") return t("adminBuyKindB2b");
   return t("adminBuyKindStation");
 }
 

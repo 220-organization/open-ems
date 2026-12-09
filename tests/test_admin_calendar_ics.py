@@ -54,6 +54,29 @@ class TestAdminCalendarIcs(unittest.TestCase):
         self.assertIn("STATUS:CONFIRMED", body)
         self.assertIn("https://220-km.com:9220/admin", body)
 
+    def test_b2b_lead_is_a_calendar_event(self) -> None:
+        body = build_ics(
+            [
+                {
+                    "id": "42",
+                    "source": "buy",
+                    "kind": "b2b",
+                    "calendar_group": "b2b",
+                    "name": "Олена",
+                    "phone": "+380501112233",
+                    "slot_label": "09.12.2026, 14:00",
+                    "status": "requested",
+                    "title": "Хочу консультацію щодо SLA",
+                }
+            ],
+            admin_url="https://220-km.com:9220/admin",
+        )
+        body = body.replace("\r\n ", "")
+        self.assertIn("Олена — B2B · requested", body)
+        self.assertIn("Хочу консультацію щодо SLA", body)
+        self.assertIn("UID:buy-42@220-km.com", body)
+        self.assertIn("https://220-km.com:9220/admin", body)
+
     def test_skips_rows_without_time(self) -> None:
         body = build_ics([{"id": "x", "name": "No slot", "slot_label": "30.11.2026"}])
         self.assertNotIn("BEGIN:VEVENT", body)

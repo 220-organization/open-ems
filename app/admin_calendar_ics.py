@@ -109,6 +109,8 @@ def event_kind_label(row: dict[str, Any]) -> str:
         return "Станція"
     if kind == "callback":
         return "Дзвінок"
+    if kind == "b2b" or group == "b2b":
+        return "B2B"
     return "Оплата"
 
 

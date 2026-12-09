@@ -20,7 +20,8 @@ _KYIV = ZoneInfo("Europe/Kyiv")
 KIND_STATION = "station"
 KIND_BESS = "bess"
 KIND_BESS_DISCOUNT = "bess_discount"
-ALLOWED_KINDS = frozenset({KIND_STATION, KIND_BESS, KIND_BESS_DISCOUNT})
+KIND_B2B = "b2b"
+ALLOWED_KINDS = frozenset({KIND_STATION, KIND_BESS, KIND_BESS_DISCOUNT, KIND_B2B})
 
 
 def kyiv_slot_for_now(when: Optional[datetime] = None) -> tuple[str, str]:
@@ -95,6 +96,14 @@ async def save_sales_buy_request(
         return None
 
 
+def _calendar_group(kind: str) -> str:
+    if kind == KIND_B2B:
+        return "b2b"
+    if kind.startswith("bess"):
+        return "bess"
+    return "station"
+
+
 def sales_item(row: SalesBuyRequest) -> dict[str, Any]:
     return {
         "id": str(row.id),
@@ -109,7 +118,7 @@ def sales_item(row: SalesBuyRequest) -> dict[str, Any]:
         "page_url": row.page_url,
         "payload": row.payload,
         "created_on": row.created_on.isoformat() if row.created_on else None,
-        "calendar_group": "bess" if row.kind.startswith("bess") else "station",
+        "calendar_group": _calendar_group(row.kind),
     }
 
 
