@@ -36,7 +36,7 @@ COMMERCIAL_CHARGER_META: dict[str, dict[str, str]] = {
             "Octa Smart Wall, Eltis, EDS Chargers, UGV Chargers, Infi Power, Grasen, "
             "зарядка для готелю, зарядний хаб на трасі, 220-km.com"
         ),
-        "og_title": "Комерційні зарядні станції DC — купити від 220-km.com | OCPP",
+        "og_title": "Комерційні зарядні станції для бізнесу",
         "og_locale": "uk_UA",
         "canonical": commercial_catalog_url("uk"),
         "og_image": _OG_IMAGE,
@@ -53,7 +53,7 @@ COMMERCIAL_CHARGER_META: dict[str, dict[str, str]] = {
             "Octa Smart Wall, Eltis, EDS Chargers, UGV Chargers, Infi Power, Grasen, "
             "hotel EV charging, highway charging hub, 220-km.com"
         ),
-        "og_title": "Commercial DC EV chargers — buy from 220-km.com | OCPP",
+        "og_title": "Commercial EV chargers for business",
         "og_locale": "en_US",
         "canonical": commercial_catalog_url("en"),
         "og_image": _OG_IMAGE,
@@ -70,7 +70,7 @@ COMMERCIAL_CHARGER_META: dict[str, dict[str, str]] = {
             "Octa Smart Wall, Eltis, EDS Chargers, UGV Chargers, Infi Power, Grasen, "
             "carga en hotel, hub en autopista, 220-km.com"
         ),
-        "og_title": "Cargadores DC comerciales EV — comprar en 220-km.com | OCPP",
+        "og_title": "Cargadores comerciales EV para empresas",
         "og_locale": "es_ES",
         "canonical": commercial_catalog_url("es"),
         "og_image": _OG_IMAGE,

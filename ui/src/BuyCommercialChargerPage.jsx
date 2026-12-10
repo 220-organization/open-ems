@@ -295,6 +295,21 @@ function brandLabel(id) {
   return BRAND_LABEL[id] || id;
 }
 
+const SLA_TIER_LABEL = {
+  basic: "commercialChargerSlaBasic",
+  business: "commercialChargerSlaBusiness",
+  premium: "commercialChargerSlaPremium",
+};
+
+/** Basic by default. Eltis is Business. UGV and EDS are Premium. */
+function catalogSlaTier(item) {
+  const id = brandFilterValue(item);
+  if (!id) return "";
+  if (id === "ugv" || id === "eds") return "premium";
+  if (id === "eltis") return "business";
+  return "basic";
+}
+
 function productLayout(item) {
   if (LAYOUT_IDS.includes(item?.layout)) return item.layout;
   const brand = (item?.brand || "").toLowerCase();
@@ -314,6 +329,7 @@ function productLayout(item) {
 }
 
 function ChargerMeta({ p, t, className }) {
+  const slaTier = catalogSlaTier(p);
   return (
     <ul className={className}>
       {p.brand ? (
@@ -371,6 +387,14 @@ function ChargerMeta({ p, t, className }) {
         <li>
           {t("commercialChargerMetaWarranty")}:{" "}
           <strong>{warrantyYearsLabel(p.warranty_years, t)}</strong>
+        </li>
+      ) : null}
+      {slaTier ? (
+        <li>
+          {t("commercialChargerMetaSla")}:{" "}
+          <a className="home-charger-card__live" href={`#cc-sla-${slaTier}`}>
+            {t(SLA_TIER_LABEL[slaTier])}
+          </a>
         </li>
       ) : null}
       {p.warranty_downtime ? (
@@ -561,6 +585,12 @@ function buildCommercialJsonLd(t, locale, products) {
         url: pageUrl,
         inLanguage:
           locale === "uk" ? "uk-UA" : locale === "es" ? "es-ES" : "en-US",
+        primaryImageOfPage: {
+          "@type": "ImageObject",
+          url: `${origin}/static/commercial-chargers-og.png`,
+          width: 1200,
+          height: 630,
+        },
         isPartOf: { "@id": orgId },
         mainEntity: {
           "@type": "ItemList",

@@ -167,6 +167,7 @@
           "https://220-km.com:9220/buy-commercial-charger?brand=eltis&brand=eds&brand=ugv&brand=infi&brand=grasen&brand=octa";
         var title =
           "Комерційні зарядні станції — купити DC 40–960 кВт | OCPP | 220-km.com";
+        var socialTitle = "Комерційні зарядні станції для бізнесу";
         var description =
           "Купити комерційні зарядні станції: Eltis, EDS, UGV, Infi Power, Grasen, Octa. Готель і ЖК — AC Octa 7–22 кВт, ТРЦ — DC від 40 кВт, траса — DC від 160 кВт. OCPP, монтаж під ключ, оплата по QR. sales@220-km.com.";
         document.title = title;
@@ -181,7 +182,10 @@
         }
         setMeta("name", "description", description);
         setMeta("name", "robots", "index, follow, max-image-preview:large");
-        setMeta("property", "og:title", title);
+        setMeta("property", "og:title", socialTitle);
+        setMeta("property", "og:image:width", "1200");
+        setMeta("property", "og:image:height", "630");
+        setMeta("property", "og:image:alt", socialTitle);
         setMeta("property", "og:description", description);
         setMeta("property", "og:url", canonical);
         setMeta(
@@ -189,7 +193,8 @@
           "og:image",
           "https://220-km.com:9220/static/commercial-chargers-og.png"
         );
-        setMeta("name", "twitter:title", title);
+        setMeta("name", "twitter:title", socialTitle);
+        setMeta("name", "twitter:image:alt", socialTitle);
         setMeta("name", "twitter:description", description);
         setMeta(
           "name",

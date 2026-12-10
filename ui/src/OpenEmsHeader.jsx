@@ -1,8 +1,12 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import SharePageModal from "./SharePageModal";
-import { buildSharePageModalPayload } from "./sharePageQr";
+import { buildSharePageModalPayload, copySharePageUrl } from "./sharePageQr";
 import { navigateOpenEmsHomeResetSource } from "./essSelection";
-import { commercialCatalogPath, OPEN_EMS_SITE_URL } from "./seoContent";
+import {
+  commercialCatalogPath,
+  OPEN_EMS_SITE_URL,
+  publicPageUrl,
+} from "./seoContent";
 import { useLongPressNavigate } from "./useLongPressNavigate";
 import { EMS_WORDMARK_SRC } from "./vyriiEmsLogo";
 import "./power-flow.css";
@@ -138,6 +142,7 @@ export default function OpenEmsHeader({
   const [shareModalUrl, setShareModalUrl] = useState("");
   const [shareModalCopied, setShareModalCopied] = useState(false);
   const [shareModalCopyFailed, setShareModalCopyFailed] = useState(false);
+  const [shareModalText, setShareModalText] = useState("");
 
   const [menuOpen, setMenuOpen] = useState(false);
   const themeLabels = themeToggleLabels(theme);
@@ -184,11 +189,15 @@ export default function OpenEmsHeader({
   const handleSharePage = useCallback(async () => {
     const payload = await buildSharePageModalPayload();
     if (!payload) return;
-    setShareModalUrl(payload.url);
-    setShareModalCopied(payload.copied);
-    setShareModalCopyFailed(payload.copyFailed);
+    const onCatalog = activePage === "buyCommercialCharger";
+    const url = onCatalog ? publicPageUrl(payload.url) : payload.url;
+    const copied = url === payload.url ? payload.copied : await copySharePageUrl(url);
+    setShareModalUrl(url);
+    setShareModalText(onCatalog ? t("commercialLandingShareText") : "");
+    setShareModalCopied(copied);
+    setShareModalCopyFailed(!copied);
     setShareModalOpen(true);
-  }, []);
+  }, [activePage, t]);
 
   const closeShareModal = useCallback(() => {
     setShareModalOpen(false);
@@ -395,6 +404,7 @@ export default function OpenEmsHeader({
         copyFailed={shareModalCopyFailed}
         onClose={closeShareModal}
         t={t}
+        shareText={shareModalText}
       />
     </>
   );

@@ -27,6 +27,7 @@ const FAQ_KEYS = [
   "NoSite",
   "LeadTime",
   "Ocpp",
+  "Sla",
 ];
 
 const BILLING_POINT_KEYS = ["Qr", "Rdn", "Reports"];
@@ -44,6 +45,46 @@ const GUIDE_ITEMS = [
 ];
 
 const TURNKEY_KEYS = ["Audit", "Project", "Supply", "Billing", "Service"];
+
+/** Same targets as the public /b2b SLA block. `value` means the locale has a time. */
+const SLA_TIERS = [
+  {
+    id: "Basic",
+    features: [
+      { id: "Intake", value: true },
+      { id: "Response", value: true },
+      { id: "Diagnosis", value: true },
+      { id: "Onsite", value: true },
+      { id: "Repair", value: true },
+    ],
+  },
+  {
+    id: "Business",
+    recommended: true,
+    features: [
+      { id: "Response", value: true },
+      { id: "Diagnosis", value: true },
+      { id: "Onsite", value: true },
+      { id: "Resolution", value: true },
+      { id: "Parts", value: false },
+      { id: "Monitoring", value: false },
+    ],
+  },
+  {
+    id: "Premium",
+    features: [
+      { id: "Response", value: true },
+      { id: "Diagnosis", value: true },
+      { id: "Onsite", value: true },
+      { id: "Parts", value: false },
+      { id: "Monitoring", value: true },
+      { id: "Engineer", value: false },
+      { id: "Restoration", value: false },
+    ],
+  },
+];
+
+const SLA_METRIC_KEYS = ["Response", "Diagnosis", "Onsite", "Resolution"];
 
 /**
  * Marketing hero for the commercial DC charger catalog (Ampera-style structure, 220-km brand).
@@ -246,6 +287,73 @@ export function CommercialMarketingSections({
             <li key={key}>{t(`commercialLandingTrust${key}`)}</li>
           ))}
         </ul>
+      </section>
+
+      <section className="cc-section cc-sla" id="cc-sla" aria-labelledby="cc-sla-title">
+        <p className="cc-sla__eyebrow">{t("commercialLandingSlaEyebrow")}</p>
+        <h2 id="cc-sla-title" className="cc-section__title">
+          {t("commercialLandingSlaTitle")}
+        </h2>
+        <p className="cc-section__lead">{t("commercialLandingSlaLead")}</p>
+        <div className="cc-sla__grid">
+          {SLA_TIERS.map((tier) => (
+            <article
+              key={tier.id}
+              id={`cc-sla-${tier.id.toLowerCase()}`}
+              className={
+                tier.recommended
+                  ? "cc-sla__card cc-sla__card--recommended"
+                  : "cc-sla__card"
+              }
+            >
+              {tier.recommended ? (
+                <p className="cc-sla__badge">{t("commercialLandingSlaRecommended")}</p>
+              ) : null}
+              <p className="cc-sla__code">{t(`commercialLandingSla${tier.id}Code`)}</p>
+              <h3 className="cc-sla__name">{t(`commercialLandingSla${tier.id}Name`)}</h3>
+              <p className="cc-sla__audience">
+                {t(`commercialLandingSla${tier.id}Audience`)}
+              </p>
+              <ul className="cc-sla__features">
+                {tier.features.map((feature) => (
+                  <li key={feature.id}>
+                    <span className="cc-sla__mark" aria-hidden="true" />
+                    <span>
+                      {t(`commercialLandingSla${tier.id}${feature.id}Label`)}
+                      {feature.value ? (
+                        <>
+                          {" — "}
+                          <strong>
+                            {t(`commercialLandingSla${tier.id}${feature.id}Value`)}
+                          </strong>
+                        </>
+                      ) : null}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </article>
+          ))}
+        </div>
+        <p className="cc-sla__note" role="note">
+          {t("commercialLandingSlaDisclaimer")}
+        </p>
+        <h3 className="cc-sla__sub">{t("commercialLandingSlaMetricsTitle")}</h3>
+        <ul className="cc-sla__metrics">
+          {SLA_METRIC_KEYS.map((key) => (
+            <li key={key}>
+              <strong>{t(`commercialLandingSlaMetric${key}Name`)}</strong>
+              <span>{t(`commercialLandingSlaMetric${key}Text`)}</span>
+            </li>
+          ))}
+        </ul>
+        <button
+          type="button"
+          className="cc-btn cc-btn--primary"
+          onClick={onRequestQuote}
+        >
+          {t("commercialLandingSlaCta")}
+        </button>
       </section>
 
       <section
