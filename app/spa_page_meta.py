@@ -8,57 +8,71 @@ from typing import Any
 
 _SITE = "https://220-km.com:9220"
 _OG_IMAGE = f"{_SITE}/static/commercial-chargers-og.png"
+# Keep in sync with ui/src/seoContent.js COMMERCIAL_CATALOG_BRANDS.
+COMMERCIAL_CATALOG_BRANDS = ("eltis", "eds", "ugv", "infi", "grasen", "octa")
+
+
+def commercial_catalog_query() -> str:
+    return "&".join(f"brand={brand}" for brand in COMMERCIAL_CATALOG_BRANDS)
+
+
+def commercial_catalog_url(lang: str | None = None) -> str:
+    query = commercial_catalog_query()
+    key = (lang or "uk").lower()
+    if key not in ("uk", ""):
+        query = f"{query}&lang={key}"
+    return f"{_SITE}/buy-commercial-charger?{query}"
 
 COMMERCIAL_CHARGER_META: dict[str, dict[str, str]] = {
     "uk": {
         "title": "Комерційні зарядні станції — купити DC 40–960 кВт | OCPP | 220-km.com",
         "description": (
-            "Купити комерційні зарядні станції DC 40–960 кВт: EDS, UGV, E-port, "
-            "Infi Power, Eltis. OCPP 1.6J, тарифи РДН, монтаж і сервіс по Україні. "
-            "Заявка — sales@220-km.com."
+            "Купити комерційні зарядні станції: Eltis, EDS, UGV, Infi Power, Grasen, Octa. "
+            "Готель і ЖК — AC Octa 7–22 кВт, ТРЦ — DC від 40 кВт, траса — DC від 160 кВт. "
+            "OCPP, монтаж під ключ, оплата по QR. sales@220-km.com."
         ),
         "keywords": (
             "комерційні зарядні станції, купити DC зарядку, OCPP зарядна станція, "
-            "EDS Chargers, UGV Chargers, E-port, Infi Power, Eltis, швидка зарядка EV, "
-            "зарядка для бізнесу, 220-km.com"
+            "Octa Smart Wall, Eltis, EDS Chargers, UGV Chargers, Infi Power, Grasen, "
+            "зарядка для готелю, зарядний хаб на трасі, 220-km.com"
         ),
         "og_title": "Комерційні зарядні станції DC — купити від 220-km.com | OCPP",
         "og_locale": "uk_UA",
-        "canonical": f"{_SITE}/buy-commercial-charger",
+        "canonical": commercial_catalog_url("uk"),
         "og_image": _OG_IMAGE,
     },
     "en": {
         "title": "Commercial EV chargers — buy DC 40–960 kW | OCPP | 220-km.com",
         "description": (
-            "Buy commercial DC chargers 40–960 kW: EDS, UGV, E-port, Infi Power, Eltis. "
-            "OCPP 1.6J, DAM-linked tariffs, installation and service in Ukraine. "
-            "Request — sales@220-km.com."
+            "Buy commercial EV chargers: Eltis, EDS, UGV, Infi Power, Grasen, Octa. "
+            "Hotel and residential — AC Octa 7–22 kW, mall — DC from 40 kW, highway — DC from 160 kW. "
+            "OCPP, turnkey install, QR payment. sales@220-km.com."
         ),
         "keywords": (
             "commercial EV chargers, buy DC charger, OCPP charging station, "
-            "EDS Chargers, UGV Chargers, E-port, Infi Power, Eltis, fast EV charging, "
-            "business charging, 220-km.com"
+            "Octa Smart Wall, Eltis, EDS Chargers, UGV Chargers, Infi Power, Grasen, "
+            "hotel EV charging, highway charging hub, 220-km.com"
         ),
         "og_title": "Commercial DC EV chargers — buy from 220-km.com | OCPP",
         "og_locale": "en_US",
-        "canonical": f"{_SITE}/buy-commercial-charger?lang=en",
+        "canonical": commercial_catalog_url("en"),
         "og_image": _OG_IMAGE,
     },
     "es": {
         "title": "Cargadores comerciales EV — comprar DC 40–960 kW | OCPP | 220-km.com",
         "description": (
-            "Compre cargadores DC comerciales 40–960 kW: EDS, UGV, E-port, Infi Power, Eltis. "
-            "OCPP 1.6J, tarifas DAM, instalación y servicio en Ucrania. "
-            "Solicitud — sales@220-km.com."
+            "Compre cargadores comerciales EV: Eltis, EDS, UGV, Infi Power, Grasen, Octa. "
+            "Hotel y residencial — AC Octa 7–22 kW, centro comercial — DC desde 40 kW, "
+            "autopista — DC desde 160 kW. OCPP, llave en mano, pago QR. sales@220-km.com."
         ),
         "keywords": (
             "cargadores comerciales EV, comprar cargador DC, estación OCPP, "
-            "EDS Chargers, UGV Chargers, E-port, Infi Power, Eltis, carga rápida EV, "
-            "carga para empresas, 220-km.com"
+            "Octa Smart Wall, Eltis, EDS Chargers, UGV Chargers, Infi Power, Grasen, "
+            "carga en hotel, hub en autopista, 220-km.com"
         ),
         "og_title": "Cargadores DC comerciales EV — comprar en 220-km.com | OCPP",
         "og_locale": "es_ES",
-        "canonical": f"{_SITE}/buy-commercial-charger?lang=es",
+        "canonical": commercial_catalog_url("es"),
         "og_image": _OG_IMAGE,
     },
 }

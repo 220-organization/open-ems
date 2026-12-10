@@ -18,9 +18,32 @@ const PARTNER_WHO_KEYS = ["Installers", "Dealers", "Developers", "Fleets"];
 
 const PARTNER_TERM_KEYS = ["Prices", "Support", "Region"];
 
-const FAQ_KEYS = ["LeadTime", "Downtime", "Ocpp", "Install", "Payment"];
+const FAQ_KEYS = [
+  "Price",
+  "Grid",
+  "Dual",
+  "Payout",
+  "InstallTime",
+  "NoSite",
+  "LeadTime",
+  "Ocpp",
+];
 
 const BILLING_POINT_KEYS = ["Qr", "Rdn", "Reports"];
+
+/** Same sales line as the B2B landing (098 220 44 11). */
+const SALES_PHONE_TEL = "+380982204411";
+
+const LOCATIONS_PATH = "/marketplace";
+
+const GUIDE_ITEMS = [
+  { id: "Stay", brands: ["octa"], power: "" },
+  { id: "Visit", brands: [], power: "" },
+  { id: "Stop", brands: [], power: "40plus" },
+  { id: "Hub", brands: [], power: "160plus" },
+];
+
+const TURNKEY_KEYS = ["Audit", "Project", "Supply", "Billing", "Service"];
 
 /**
  * Marketing hero for the commercial DC charger catalog (Ampera-style structure, 220-km brand).
@@ -72,6 +95,54 @@ export function CommercialHero({ t, onBrowseCatalog, onRequestQuote }) {
   );
 }
 
+/**
+ * Venue guide from the commercial catalog: dwell time → what to install.
+ * A card applies brand/power filters and scrolls to the product grid.
+ */
+export function CommercialStationGuide({ t, onApply }) {
+  return (
+    <section className="cc-section cc-guide" aria-labelledby="cc-guide-title">
+      <h2 id="cc-guide-title" className="cc-section__title">
+        {t("commercialLandingGuideTitle")}
+      </h2>
+      <div className="cc-guide__grid">
+        {GUIDE_ITEMS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className="cc-guide__card"
+            onClick={() =>
+              onApply?.({
+                brands: item.brands,
+                power: item.power,
+              })
+            }
+          >
+            <span className="cc-guide__place">
+              {t(`commercialLandingGuide${item.id}Place`)}
+            </span>
+            <span className="cc-guide__meta">
+              <span className="cc-guide__label">
+                {t("commercialLandingGuideDwellLabel")}
+              </span>
+              <span>{t(`commercialLandingGuide${item.id}Dwell`)}</span>
+            </span>
+            <span className="cc-guide__meta">
+              <span className="cc-guide__label">
+                {t("commercialLandingGuidePickLabel")}
+              </span>
+              <span className="cc-guide__pick">
+                {t(`commercialLandingGuide${item.id}Pick`)}
+              </span>
+            </span>
+          </button>
+        ))}
+      </div>
+      <p className="cc-section__lead">{t("commercialLandingGuideHint")}</p>
+    </section>
+  );
+}
+
 function FaqItem({ t, faqKey, open, onToggle }) {
   const panelId = `cc-faq-${faqKey}`;
   const btnId = `cc-faq-btn-${faqKey}`;
@@ -114,6 +185,45 @@ export function CommercialMarketingSections({
 
   return (
     <div className="cc-marketing">
+      <section className="cc-section" aria-labelledby="cc-turnkey-title">
+        <h2 id="cc-turnkey-title" className="cc-section__title">
+          {t("commercialLandingTurnkeyTitle")}
+        </h2>
+        <ul className="cc-turnkey">
+          {TURNKEY_KEYS.map((key) => (
+            <li key={key} className="cc-turnkey__item">
+              <span className="cc-turnkey__mark" aria-hidden="true" />
+              <span>{t(`commercialLandingTurnkey${key}`)}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section
+        className="cc-section cc-locations"
+        aria-labelledby="cc-locations-title"
+      >
+        <h2 id="cc-locations-title" className="cc-section__title">
+          {t("commercialLandingLocationsTitle")}{" "}
+          <span className="cc-locations__accent">
+            {t("commercialLandingLocationsAccent")}
+          </span>
+        </h2>
+        <p className="cc-section__lead">{t("commercialLandingLocationsLead")}</p>
+        <div className="cc-hero__actions">
+          <a className="cc-btn cc-btn--primary" href={LOCATIONS_PATH}>
+            {t("commercialLandingLocationsCta")}
+          </a>
+          <button
+            type="button"
+            className="cc-btn cc-btn--ghost"
+            onClick={openPartner}
+          >
+            {t("commercialLandingLocationsOther")}
+          </button>
+        </div>
+      </section>
+
       <section className="cc-section" aria-labelledby="cc-why-title">
         <h2 id="cc-why-title" className="cc-section__title">
           {t("commercialLandingWhyTitle")}
@@ -192,23 +302,6 @@ export function CommercialMarketingSections({
         </button>
       </section>
 
-      <section className="cc-section" aria-labelledby="cc-faq-title">
-        <h2 id="cc-faq-title" className="cc-section__title">
-          {t("commercialLandingFaqTitle")}
-        </h2>
-        <div className="cc-faq">
-          {FAQ_KEYS.map((key) => (
-            <FaqItem
-              key={key}
-              t={t}
-              faqKey={key}
-              open={openFaq === key}
-              onToggle={() => setOpenFaq(openFaq === key ? "" : key)}
-            />
-          ))}
-        </div>
-      </section>
-
       <section
         className="cc-section cc-final-cta"
         aria-labelledby="cc-final-title"
@@ -223,8 +316,32 @@ export function CommercialMarketingSections({
             className="cc-btn cc-btn--primary"
             onClick={onRequestQuote}
           >
-            {t("commercialLandingCtaQuote")}
+            {t("commercialLandingCtaCalculate")}
           </button>
+          <a
+            className="cc-btn cc-btn--ghost"
+            href={`tel:${SALES_PHONE_TEL}`}
+            aria-label={t("commercialLandingSalesPhoneAria")}
+          >
+            {t("commercialLandingSalesPhone")}
+          </a>
+        </div>
+      </section>
+
+      <section className="cc-section" aria-labelledby="cc-faq-title">
+        <h2 id="cc-faq-title" className="cc-section__title">
+          {t("commercialLandingFaqTitle")}
+        </h2>
+        <div className="cc-faq">
+          {FAQ_KEYS.map((key) => (
+            <FaqItem
+              key={key}
+              t={t}
+              faqKey={key}
+              open={openFaq === key}
+              onToggle={() => setOpenFaq(openFaq === key ? "" : key)}
+            />
+          ))}
         </div>
       </section>
     </div>

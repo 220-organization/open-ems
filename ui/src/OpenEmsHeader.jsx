@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import SharePageModal from "./SharePageModal";
 import { buildSharePageModalPayload } from "./sharePageQr";
 import { navigateOpenEmsHomeResetSource } from "./essSelection";
-import { OPEN_EMS_SITE_URL } from "./seoContent";
+import { commercialCatalogPath, OPEN_EMS_SITE_URL } from "./seoContent";
 import { useLongPressNavigate } from "./useLongPressNavigate";
 import { EMS_WORDMARK_SRC } from "./vyriiEmsLogo";
 import "./power-flow.css";
@@ -146,7 +146,7 @@ export default function OpenEmsHeader({
     { page: "landing", href: "/about", label: t("landingNavHome") },
     {
       page: "buyCommercialCharger",
-      href: "/buy-commercial-charger",
+      href: commercialCatalogPath(),
       label: t("chargerCatalogNavLabel"),
     },
     { page: "marketplace", href: "/marketplace", label: t("marketplaceNavLabel") },

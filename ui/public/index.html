@@ -158,6 +158,91 @@
     />
     <meta name="twitter:image" content="https://220-km.com:9220/static/open-ems-og.png" />
 
+    <!-- Catalog SEO before the SPA boots. Keep the URL in sync with seoContent.js. -->
+    <script>
+      (function () {
+        var path = String(location.pathname || "/").replace(/\/+$/, "") || "/";
+        if (path !== "/buy-commercial-charger") return;
+        var canonical =
+          "https://220-km.com:9220/buy-commercial-charger?brand=eltis&brand=eds&brand=ugv&brand=infi&brand=grasen&brand=octa";
+        var title =
+          "Комерційні зарядні станції — купити DC 40–960 кВт | OCPP | 220-km.com";
+        var description =
+          "Купити комерційні зарядні станції: Eltis, EDS, UGV, Infi Power, Grasen, Octa. Готель і ЖК — AC Octa 7–22 кВт, ТРЦ — DC від 40 кВт, траса — DC від 160 кВт. OCPP, монтаж під ключ, оплата по QR. sales@220-km.com.";
+        document.title = title;
+        function setMeta(attr, key, content) {
+          var el = document.querySelector("meta[" + attr + '="' + key + '"]');
+          if (!el) {
+            el = document.createElement("meta");
+            el.setAttribute(attr, key);
+            document.head.appendChild(el);
+          }
+          el.setAttribute("content", content);
+        }
+        setMeta("name", "description", description);
+        setMeta("name", "robots", "index, follow, max-image-preview:large");
+        setMeta("property", "og:title", title);
+        setMeta("property", "og:description", description);
+        setMeta("property", "og:url", canonical);
+        setMeta(
+          "property",
+          "og:image",
+          "https://220-km.com:9220/static/commercial-chargers-og.png"
+        );
+        setMeta("name", "twitter:title", title);
+        setMeta("name", "twitter:description", description);
+        setMeta(
+          "name",
+          "twitter:image",
+          "https://220-km.com:9220/static/commercial-chargers-og.png"
+        );
+        var link = document.querySelector('link[rel="canonical"]');
+        if (!link) {
+          link = document.createElement("link");
+          link.rel = "canonical";
+          document.head.appendChild(link);
+        }
+        link.href = canonical;
+        var md = document.querySelector(
+          'link[rel="alternate"][type="text/markdown"]'
+        );
+        if (!md) {
+          md = document.createElement("link");
+          md.rel = "alternate";
+          md.type = "text/markdown";
+          document.head.appendChild(md);
+        }
+        md.href = "https://220-km.com:9220/commercial-chargers.md";
+        md.title = "Commercial EV charger catalog";
+        document
+          .querySelectorAll(
+            'script[type="application/ld+json"]:not([data-seo-id])'
+          )
+          .forEach(function (el) {
+            el.remove();
+          });
+        var data = {
+          "@context": "https://schema.org",
+          "@type": "CollectionPage",
+          name: title,
+          description: description,
+          url: canonical,
+          inLanguage: "uk-UA",
+          isPartOf: {
+            "@type": "Organization",
+            name: "220-km.com",
+            url: "https://220-km.com",
+            email: "sales@220-km.com",
+          },
+        };
+        var ld = document.createElement("script");
+        ld.type = "application/ld+json";
+        ld.setAttribute("data-seo-id", "commercial-prerender");
+        ld.textContent = JSON.stringify(data);
+        document.head.appendChild(ld);
+      })();
+    </script>
+
     <!-- JSON-LD structured data -->
     <script type="application/ld+json">
     {

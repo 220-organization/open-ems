@@ -82,6 +82,7 @@ function removeJsonLd(ids) {
  *   ogImage?: string,
  *   keywords?: string,
  *   jsonLd?: Array<{ id: string, data: object }>,
+ *   siteOrigin?: string,
  * }} [options]
  */
 export function useOpenEmsSeo(pageTitle, locale, t, options = {}) {
@@ -93,6 +94,7 @@ export function useOpenEmsSeo(pageTitle, locale, t, options = {}) {
     ogImage: ogImageOverride,
     keywords: keywordsOverride,
     jsonLd = null,
+    siteOrigin = "",
   } = options;
 
   useEffect(() => {
@@ -117,9 +119,10 @@ export function useOpenEmsSeo(pageTitle, locale, t, options = {}) {
     const ogTitle = ogTitleOverride || t(ogTitleKey) || pageTitle;
 
     const origin =
-      typeof window !== "undefined" && window.location?.origin
+      siteOrigin ||
+      (typeof window !== "undefined" && window.location?.origin
         ? window.location.origin
-        : OPEN_EMS_SITE_URL;
+        : OPEN_EMS_SITE_URL);
     const path =
       canonicalPath ??
       (typeof window !== "undefined" ? window.location.pathname : "/");
@@ -199,5 +202,6 @@ export function useOpenEmsSeo(pageTitle, locale, t, options = {}) {
     ogImageOverride,
     keywordsOverride,
     jsonLd,
+    siteOrigin,
   ]);
 }

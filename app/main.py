@@ -52,6 +52,7 @@ from app.gridlab_power_scheduler import gridlab_power_snapshot_loop
 from app.gridlab_history_scheduler import gridlab_history_sync_loop
 from app.huawei_power_scheduler import huawei_power_snapshot_loop
 from app.spa_page_meta import (
+    COMMERCIAL_CATALOG_BRANDS,
     commercial_charger_meta_for_lang,
     inject_spa_meta,
     read_spa_index_html,
@@ -550,7 +551,19 @@ if settings.OPEN_EMS_SERVE_SPA:
         return _react_spa_index()
 
     @app.get("/buy-commercial-charger", include_in_schema=False)
-    async def buy_commercial_charger_page(request: Request) -> HTMLResponse:
+    async def buy_commercial_charger_page(request: Request):
+        if not request.query_params.get("brand"):
+            pairs = [("brand", brand) for brand in COMMERCIAL_CATALOG_BRANDS]
+            pairs.extend(
+                (key, value)
+                for key, value in request.query_params.multi_items()
+                if key != "brand"
+            )
+            query = "&".join(f"{key}={value}" for key, value in pairs)
+            return RedirectResponse(
+                url=f"/buy-commercial-charger?{query}",
+                status_code=301,
+            )
         lang = (request.query_params.get("lang") or "uk").lower()
         return _spa_index_with_meta(commercial_charger_meta_for_lang(lang))
 
