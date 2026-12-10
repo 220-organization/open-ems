@@ -4,10 +4,16 @@ import { catalogPageUrlFromLocation } from "./catalogPageUrl";
 import {
   CommercialHero,
   CommercialMarketingSections,
+  CommercialStationGuide,
   commercialLandingFaqJsonLd,
 } from "./CommercialChargerLanding";
 import { copySharePageUrl, notifyOpenEmsSearchChange } from "./sharePageQr";
-import { OPEN_EMS_SITE_URL } from "./seoContent";
+import {
+  COMMERCIAL_CATALOG_BRANDS,
+  commercialCatalogPath,
+  commercialCatalogUrl,
+  OPEN_EMS_SITE_URL,
+} from "./seoContent";
 import { useOpenEmsSeo } from "./useOpenEmsSeo";
 import ChargerCatalogSegmentBar from "./ChargerCatalogSegmentBar";
 import "./buy-home-charger.css";
@@ -17,15 +23,11 @@ const EUR_UAH_FALLBACK = 47;
 const USD_UAH_FALLBACK = 42;
 const CURRENCY_STORAGE_KEY = "commercial-charger-currency";
 const DEFAULT_SORT = "price-asc";
-/** Random default when the URL has no brand= (Eltis, UGV, EDS, or Infi). */
-const DEFAULT_BRAND_POOL = ["eltis", "ugv", "eds", "infi"];
+/** Selected when the URL has no brand= (every catalog brand except E-port). */
+const DEFAULT_BRANDS = COMMERCIAL_CATALOG_BRANDS;
 const CATALOG_PATH = "/buy-commercial-charger";
+const CATALOG_CANONICAL_PATH = commercialCatalogPath();
 const COMPARE_LIMIT = 4;
-
-function pickDefaultBrand() {
-  const i = Math.floor(Math.random() * DEFAULT_BRAND_POOL.length);
-  return DEFAULT_BRAND_POOL[i] || "eltis";
-}
 const POWER_FILTERS = [
   { id: "40plus", minKw: 40 },
   { id: "120plus", minKw: 120 },
@@ -293,6 +295,21 @@ function brandLabel(id) {
   return BRAND_LABEL[id] || id;
 }
 
+const SLA_TIER_LABEL = {
+  basic: "commercialChargerSlaBasic",
+  business: "commercialChargerSlaBusiness",
+  premium: "commercialChargerSlaPremium",
+};
+
+/** Basic by default. Eltis is Business. UGV and EDS are Premium. */
+function catalogSlaTier(item) {
+  const id = brandFilterValue(item);
+  if (!id) return "";
+  if (id === "ugv" || id === "eds") return "premium";
+  if (id === "eltis") return "business";
+  return "basic";
+}
+
 function productLayout(item) {
   if (LAYOUT_IDS.includes(item?.layout)) return item.layout;
   const brand = (item?.brand || "").toLowerCase();
@@ -312,6 +329,7 @@ function productLayout(item) {
 }
 
 function ChargerMeta({ p, t, className }) {
+  const slaTier = catalogSlaTier(p);
   return (
     <ul className={className}>
       {p.brand ? (
@@ -369,6 +387,14 @@ function ChargerMeta({ p, t, className }) {
         <li>
           {t("commercialChargerMetaWarranty")}:{" "}
           <strong>{warrantyYearsLabel(p.warranty_years, t)}</strong>
+        </li>
+      ) : null}
+      {slaTier ? (
+        <li>
+          {t("commercialChargerMetaSla")}:{" "}
+          <a className="home-charger-card__live" href={`#cc-sla-${slaTier}`}>
+            {t(SLA_TIER_LABEL[slaTier])}
+          </a>
         </li>
       ) : null}
       {p.warranty_downtime ? (
@@ -508,11 +534,8 @@ function Chip({ active, disabled, onClick, children }) {
 }
 
 function buildCommercialJsonLd(t, locale, products) {
-  const origin =
-    typeof window !== "undefined" && window.location?.origin
-      ? window.location.origin
-      : OPEN_EMS_SITE_URL;
-  const pageUrl = `${origin}${CATALOG_PATH}`;
+  const origin = OPEN_EMS_SITE_URL;
+  const pageUrl = commercialCatalogUrl();
   const orgId = `${origin}/#organization`;
   const list = Array.isArray(products) ? products.slice(0, 40) : [];
 
@@ -562,6 +585,12 @@ function buildCommercialJsonLd(t, locale, products) {
         url: pageUrl,
         inLanguage:
           locale === "uk" ? "uk-UA" : locale === "es" ? "es-ES" : "en-US",
+        primaryImageOfPage: {
+          "@type": "ImageObject",
+          url: `${origin}/static/commercial-chargers-og.png`,
+          width: 1200,
+          height: 630,
+        },
         isPartOf: { "@id": orgId },
         mainEntity: {
           "@type": "ItemList",
@@ -618,7 +647,6 @@ export default function BuyCommercialChargerPage({ t, locale }) {
   const [error, setError] = useState("");
   const [products, setProducts] = useState([]);
   const [facets, setFacets] = useState(null);
-  const [notes, setNotes] = useState([]);
 
   const initialUrl = useMemo(() => readCatalogFromUrl(), []);
   const [sku, setSku] = useState(initialUrl.sku || "");
@@ -630,7 +658,7 @@ export default function BuyCommercialChargerPage({ t, locale }) {
   const [brands, setBrands] = useState(() => {
     if (initialUrl.brands?.length) return initialUrl.brands;
     if (initialUrl.sku) return [];
-    return [pickDefaultBrand()];
+    return DEFAULT_BRANDS.slice();
   });
   const [layout, setLayout] = useState(initialUrl.layout || "");
   const [power, setPower] = useState(initialUrl.power || "");
@@ -646,7 +674,6 @@ export default function BuyCommercialChargerPage({ t, locale }) {
   const [displayCurrency, setDisplayCurrency] = useState(readStoredCurrency);
   const [eurUah, setEurUah] = useState(EUR_UAH_FALLBACK);
   const [usdUah, setUsdUah] = useState(USD_UAH_FALLBACK);
-  const [fxMeta, setFxMeta] = useState(null);
   const [buyRequest, setBuyRequest] = useState(null);
 
   const pageJsonLd = useMemo(
@@ -654,17 +681,13 @@ export default function BuyCommercialChargerPage({ t, locale }) {
     [t, locale, products],
   );
 
-  const originForOg =
-    typeof window !== "undefined" && window.location?.origin
-      ? window.location.origin
-      : OPEN_EMS_SITE_URL;
-
   useOpenEmsSeo(t("commercialLandingSeoTitle"), locale, t, {
     variant: "landing",
-    canonicalPath: CATALOG_PATH,
+    canonicalPath: CATALOG_CANONICAL_PATH,
+    siteOrigin: OPEN_EMS_SITE_URL,
     description: t("commercialLandingSeoDescription"),
     ogTitle: t("commercialLandingSeoOgTitle"),
-    ogImage: `${originForOg}/static/commercial-chargers-og.png`,
+    ogImage: `${OPEN_EMS_SITE_URL}/static/commercial-chargers-og.png`,
     keywords: t("commercialLandingSeoKeywords"),
     jsonLd: pageJsonLd,
   });
@@ -683,7 +706,6 @@ export default function BuyCommercialChargerPage({ t, locale }) {
         if (cancelled) return;
         setProducts(Array.isArray(data.products) ? data.products : []);
         setFacets(data.facets || null);
-        setNotes(Array.isArray(data.notes) ? data.notes : []);
       } catch (e) {
         if (!cancelled) setError(t("commercialChargerLoadError"));
       } finally {
@@ -717,9 +739,6 @@ export default function BuyCommercialChargerPage({ t, locale }) {
         const usdRate = usdData?.ok ? Number(usdData.rate) : NaN;
         if (Number.isFinite(eurRate) && eurRate > 0) setEurUah(eurRate);
         if (Number.isFinite(usdRate) && usdRate > 0) setUsdUah(usdRate);
-        setFxMeta({
-          date: eurData?.exchangedate || usdData?.exchangedate || day,
-        });
       } catch {
         /* keep fallback rates */
       }
@@ -997,6 +1016,18 @@ export default function BuyCommercialChargerPage({ t, locale }) {
     if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
+  const applyStationGuide = ({ brands: nextBrands, power: nextPower }) => {
+    setSku("");
+    setLayout("");
+    setCooling("");
+    setWarranty("");
+    setDowntime("");
+    setManager("");
+    setBrands(nextBrands);
+    setPower(nextPower);
+    browseCatalog();
+  };
+
   return (
     <div className="home-charger-page">
       <div className="home-charger-page__inner">
@@ -1087,6 +1118,8 @@ export default function BuyCommercialChargerPage({ t, locale }) {
           onBrowseCatalog={browseCatalog}
           onRequestQuote={() => openGenericQuote()}
         />
+
+        <CommercialStationGuide t={t} onApply={applyStationGuide} />
 
         <section
           id="catalog"
@@ -1394,31 +1427,6 @@ export default function BuyCommercialChargerPage({ t, locale }) {
             {t("commercialChargerCompareGo")}
           </button>
         ) : null}
-
-        {displayCurrency !== "EUR" ? (
-          <p className="home-charger-fx">
-            {t("commercialChargerFxNote", {
-              eur: new Intl.NumberFormat(locale === "uk" ? "uk-UA" : "en-US", {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              }).format(eurUah),
-              usd: new Intl.NumberFormat(locale === "uk" ? "uk-UA" : "en-US", {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              }).format(usdUah),
-              date: fxMeta?.date || todayKyivIso(),
-            })}
-          </p>
-        ) : null}
-        {notes.length ? (
-          <ul className="home-charger-notes">
-            {notes.map((n) => (
-              <li key={n}>{n.replace(/^\*+/, "").trim()}</li>
-            ))}
-          </ul>
-        ) : (
-          <p className="home-charger-fx">{t("commercialChargerVatNote")}</p>
-        )}
 
         <CommercialMarketingSections
           t={t}

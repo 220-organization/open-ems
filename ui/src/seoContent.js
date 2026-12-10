@@ -5,6 +5,36 @@
 
 export const OPEN_EMS_SITE_URL = 'https://220-km.com:9220';
 
+/** Default commercial catalog (every brand except E-port). Keep in sync with app/spa_page_meta.py. */
+export const COMMERCIAL_CATALOG_BRANDS = ['eltis', 'eds', 'ugv', 'infi', 'grasen', 'octa'];
+
+export function commercialCatalogQuery() {
+  return COMMERCIAL_CATALOG_BRANDS.map((id) => `brand=${encodeURIComponent(id)}`).join('&');
+}
+
+/** Path + query that AI search and the canonical link should cite. */
+export function commercialCatalogPath() {
+  return `/buy-commercial-charger?${commercialCatalogQuery()}`;
+}
+
+export function commercialCatalogUrl() {
+  return `${OPEN_EMS_SITE_URL}${commercialCatalogPath()}`;
+}
+
+/** Same path and query, but on the public host so messengers can build a preview. */
+export function publicPageUrl(liveUrl) {
+  try {
+    const live = new URL(liveUrl);
+    const pub = new URL(OPEN_EMS_SITE_URL);
+    live.protocol = pub.protocol;
+    live.hostname = pub.hostname;
+    live.port = pub.port;
+    return live.toString();
+  } catch {
+    return liveUrl;
+  }
+}
+
 export const SEO_DESCRIPTION_UK =
   '220 EMS — система розумного керування енергією для мікромереж в Україні: СЕС, BESS та зарядка EV. Автоматизоване сценарне керування заряд/розряд, арбітраж на РДН та ВДР (OREE), ML-прогноз сонячної генерації та цін РДН, Modbus/MQTT/OPC UA, острівний режим, балансування ОЕС. Моніторинг Deye, Huawei. Self-hosted, open-source.';
 

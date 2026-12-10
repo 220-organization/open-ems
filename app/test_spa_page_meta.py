@@ -30,7 +30,9 @@ def test_inject_commercial_uk_meta():
     assert meta["title"] in html
     assert meta["description"] in html
     assert meta["og_title"] in html
-    assert "/buy-commercial-charger" in html
+    assert "brand=eltis" in html
+    assert "brand=octa" in html
+    assert "brand=eport" not in html
     assert "commercial-chargers-og.png" in html
     assert "summary_large_image" in html
 
