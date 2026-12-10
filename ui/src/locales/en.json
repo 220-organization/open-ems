@@ -1070,7 +1070,7 @@
   "orderBessDiscountSubmit": "Request discount",
   "orderBessDiscountOk": "Request sent. We will contact you soon.",
   "orderBessDiscountErr": "Could not send request. Try again later.",
-  "chargerCatalogNavLabel": "Buy chargers",
+  "chargerCatalogNavLabel": "Commercial charging stations",
   "chargerCatalogSegmentAria": "Charger catalog type",
   "chargerCatalogSegmentHome": "Home",
   "chargerCatalogSegmentBusiness": "Business",
