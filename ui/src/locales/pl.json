@@ -223,6 +223,8 @@
   "damTooltipDamUaLabel": "DAM, UA",
   "damTooltipDamUnit": "UAH/kWh",
   "damTooltipDamUnitEur": "EUR/kWh",
+  "damTipCompactUnitUah": "UAH",
+  "damTipCompactUnitEur": "EUR",
   "damTooltipDamEntsoeLabel": "{{zone}}",
   "damSeriesSoc": "SoC",
   "damSeriesSocIdeal": "Ideal SoC",

@@ -413,6 +413,8 @@
   "damTooltipDamUaLabel": "UA",
   "damTooltipDamUnit": "грн/кВт·год",
   "damTooltipDamUnitEur": "€/кВт·год",
+  "damTipCompactUnitUah": "грн",
+  "damTipCompactUnitEur": "€",
   "damTooltipDamEntsoeLabel": "{{zone}}",
   "damSeriesSoc": "SoC",
   "damSeriesSocIdeal": "SoC ідеал",
