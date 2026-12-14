@@ -23,7 +23,9 @@ from app.sales_buy_request_store import (
     kyiv_slot_for_now,
     list_sales_buy_requests,
     sales_item,
+    save_sales_buy_request,
 )
+from app.telegram_notify import format_about_roi_request_message, send_telegram_message
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +81,76 @@ def _slot_from_label(label: Optional[str]) -> tuple[Optional[str], Optional[str]
         return slot_id, slot_label
     slot_id, slot_label = kyiv_slot_for_now()
     return slot_id, text or slot_label
+
+
+class AboutRoiRequestBody(BaseModel):
+    name: str = Field(..., min_length=1, max_length=200)
+    phone: str = Field(..., min_length=5, max_length=40)
+    company: Optional[str] = Field(None, max_length=200)
+    comment: Optional[str] = Field(None, max_length=2000)
+    page_url: Optional[str] = Field(None, max_length=2000)
+    # Honeypot — bots fill this; humans leave it empty.
+    website: Optional[str] = Field(None, max_length=200)
+
+
+class AboutRoiRequestResponse(BaseModel):
+    ok: bool = True
+
+
+@router.post("", response_model=AboutRoiRequestResponse)
+async def create_about_roi_request(
+    payload: AboutRoiRequestBody,
+    db: AsyncSession = Depends(get_db),
+) -> AboutRoiRequestResponse:
+    """Public /about form: Telegram + SalesBuyRequest on the admin calendar."""
+    if (payload.website or "").strip():
+        return AboutRoiRequestResponse(ok=True)
+
+    name = payload.name.strip()
+    phone = payload.phone.strip()
+    company = (payload.company or "").strip() or None
+    comment = (payload.comment or "").strip() or None
+    page_url = (payload.page_url or "").strip() or None
+    if len(name) < 1 or len(phone) < 5:
+        raise HTTPException(status_code=400, detail="name and phone are required")
+
+    title_bits = ["Розрахунок ROI"]
+    if company:
+        title_bits.append(company)
+    title = " · ".join(title_bits)
+
+    msg = format_about_roi_request_message(
+        name=name,
+        phone=phone,
+        company=company,
+        comment=comment,
+        page_url=page_url,
+    )
+    notified = await send_telegram_message(msg)
+    row = await save_sales_buy_request(
+        db,
+        kind=KIND_BESS,
+        name=name,
+        phone=phone,
+        title=title,
+        status="requested",
+        page_url=page_url or "https://220-km.com:9220/about",
+        payload={
+            "company": company,
+            "comment": comment,
+            "source": "about",
+        },
+    )
+    if not notified and row is None:
+        raise HTTPException(status_code=502, detail="Unable to save request")
+    logger.info(
+        "About ROI request name=%s company=%s notified=%s stored=%s",
+        name,
+        company,
+        notified,
+        row is not None,
+    )
+    return AboutRoiRequestResponse(ok=True)
 
 
 @router.get("/admin", response_model=SalesBuyRequestList)

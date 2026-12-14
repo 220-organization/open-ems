@@ -119,6 +119,37 @@ def format_dam_xlsx_paid_message(
     )
 
 
+def format_about_roi_request_message(
+    *,
+    name: str,
+    phone: str,
+    company: Optional[str] = None,
+    comment: Optional[str] = None,
+    page_url: Optional[str] = None,
+    requested_at: Optional[datetime] = None,
+) -> str:
+    """Ukrainian HTML alert for an /about ROI calculation request."""
+    kyiv = ZoneInfo("Europe/Kyiv")
+    when = requested_at.astimezone(kyiv) if requested_at else datetime.now(tz=kyiv)
+    time_str = when.strftime("%d.%m.%Y, %H:%M:%S")
+    lines = [
+        "<b>Заявка на розрахунок ROI (сторінка /about).</b>",
+        "",
+        f"Ім'я: {html.escape((name or '').strip() or '—')}",
+        f"Телефон: {html.escape((phone or '').strip() or '—')}",
+    ]
+    if (company or "").strip():
+        lines.append(f"Компанія: {html.escape(company.strip())}")
+    if (comment or "").strip():
+        lines.append(f"Коментар: {html.escape(comment.strip())}")
+    lines.append(f"Час заявки: {html.escape(time_str)}")
+    lines.extend(["", "#РозрахунокROI"])
+    raw_url = (page_url or "").strip()
+    if raw_url.startswith("http://") or raw_url.startswith("https://"):
+        lines.append(raw_url)
+    return "\n".join(lines)
+
+
 def format_rdn_consultation_callback_message(
     *,
     name: str,
