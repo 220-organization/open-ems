@@ -5,7 +5,16 @@ export default function AboutSolarCase({ t }) {
     <section id="about-case" className="about-section about-section--black about-section--tight-top">
       <div className="about-wrap">
         <h2 className="about-h2 about-h2--on-dark">{t("aboutCaseTitle")}</h2>
-        <p className="about-lead about-lead--on-dark">{t("aboutCaseLead")}</p>
+        <p className="about-lead about-lead--on-dark">
+          <a
+            className="about-case-lead-link"
+            href="https://220-km.com/startMany?ports=634,635"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {t("aboutCaseLead")}
+          </a>
+        </p>
 
         <div className="about-case-heroes">
           <article>

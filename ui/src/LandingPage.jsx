@@ -1,6 +1,5 @@
 import "./about/about.css";
 import { useOpenEmsSeo } from "./useOpenEmsSeo";
-import AboutLocalNav from "./about/AboutLocalNav";
 import AboutHero from "./about/AboutHero";
 import AboutHowGallery from "./about/AboutHowGallery";
 import AboutRoiSteps from "./about/AboutRoiSteps";
@@ -21,7 +20,6 @@ export default function LandingPage({ t, locale }) {
 
   return (
     <div className="about-page">
-      <AboutLocalNav t={t} />
       <main>
         <AboutHero t={t} locale={locale} />
         <AboutHowGallery t={t} />

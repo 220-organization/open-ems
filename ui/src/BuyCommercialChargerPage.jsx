@@ -11,8 +11,10 @@ import { copySharePageUrl, notifyOpenEmsSearchChange } from "./sharePageQr";
 import {
   COMMERCIAL_CATALOG_BRANDS,
   commercialCatalogPath,
+  commercialCatalogQuery,
   commercialCatalogUrl,
   OPEN_EMS_SITE_URL,
+  publicPageUrl,
 } from "./seoContent";
 import { useOpenEmsSeo } from "./useOpenEmsSeo";
 import ChargerCatalogSegmentBar from "./ChargerCatalogSegmentBar";
@@ -937,11 +939,14 @@ export default function BuyCommercialChargerPage({ t, locale }) {
   const compared = compareSkus
     .map((id) => products.find((item) => item.sku === id))
     .filter(Boolean);
+  // Include default brands so nginx/FastAPI do not 301 away and drop compare.
   const compareShareUrl =
     compareSkus.length && typeof window !== "undefined"
-      ? `${window.location.origin}${CATALOG_PATH}?${compareSkus
-          .map((item) => `compare=${encodeURIComponent(item)}`)
-          .join("&")}`
+      ? publicPageUrl(
+          `${window.location.origin}${CATALOG_PATH}?${commercialCatalogQuery()}&${compareSkus
+            .map((item) => `compare=${encodeURIComponent(item)}`)
+            .join("&")}`,
+        )
       : "";
 
   useLayoutEffect(() => {

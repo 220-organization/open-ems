@@ -145,6 +145,10 @@ function writeDamEnergySectionOpen(storageKey, open) {
 /** Matches `dam-chart.css` — on small screens Y-axis labels are hidden; series stay toggleable via legend. */
 const DAM_CHART_MOBILE_MAX_PX = 600;
 
+/** Touch: compact tip on contact; full tip after hold. */
+const DAM_TIP_HOLD_MS = 400;
+const DAM_TIP_MOVE_CANCEL_PX = 12;
+
 function useDamChartMobileLayout() {
   const [isMobile, setIsMobile] = useState(
     () =>
@@ -159,6 +163,83 @@ function useDamChartMobileLayout() {
     return () => mq.removeEventListener("change", onChange);
   }, []);
   return isMobile;
+}
+
+/**
+ * Desktop: full hover tooltip. Touch: keep the active dots + a compact price/kWh
+ * tip; expand to the full popup only while holding (~400 ms).
+ */
+function useDamChartTooltipHold() {
+  const [isTouchUi, setIsTouchUi] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      window.matchMedia("(hover: none), (pointer: coarse)").matches,
+  );
+  const [holdActive, setHoldActive] = useState(false);
+  const holdActiveRef = useRef(false);
+  const timerRef = useRef(null);
+  const startRef = useRef(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(hover: none), (pointer: coarse)");
+    const onChange = () => setIsTouchUi(mq.matches);
+    onChange();
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(
+    () => () => {
+      clearTimeout(timerRef.current);
+    },
+    [],
+  );
+
+  const endHold = useCallback(() => {
+    clearTimeout(timerRef.current);
+    timerRef.current = null;
+    startRef.current = null;
+    holdActiveRef.current = false;
+    setHoldActive(false);
+  }, []);
+
+  const bindHoldHandlers = useMemo(() => {
+    if (!isTouchUi) return {};
+    return {
+      onTouchStart: (event) => {
+        const touch = event.touches?.[0];
+        if (!touch) return;
+        startRef.current = { x: touch.clientX, y: touch.clientY };
+        clearTimeout(timerRef.current);
+        holdActiveRef.current = false;
+        setHoldActive(false);
+        timerRef.current = setTimeout(() => {
+          holdActiveRef.current = true;
+          setHoldActive(true);
+        }, DAM_TIP_HOLD_MS);
+      },
+      onTouchMove: (event) => {
+        if (holdActiveRef.current) return;
+        const touch = event.touches?.[0];
+        const start = startRef.current;
+        if (!touch || !start) return;
+        if (
+          Math.hypot(touch.clientX - start.x, touch.clientY - start.y) >
+          DAM_TIP_MOVE_CANCEL_PX
+        ) {
+          endHold();
+        }
+      },
+      onTouchEnd: endHold,
+      onTouchCancel: endHold,
+    };
+  }, [isTouchUi, endHold]);
+
+  return {
+    /** Touch + not holding → compact tip; desktop / hold → full tip. */
+    tipCompact: isTouchUi && !holdActive,
+    bindHoldHandlers,
+  };
 }
 
 const ENTSOE_ZONE_OPTIONS = [
@@ -767,6 +848,7 @@ function DamLineChartTooltip({
   entsoeOverlayUahMode,
   preferEurDisplay,
   isDark,
+  compact = false,
 }) {
   if (!active || !payload?.length) return null;
   const row = payload[0]?.payload;
@@ -791,6 +873,35 @@ function DamLineChartTooltip({
   const itemStyle = isDark
     ? { color: "rgba(255, 248, 252, 0.95)" }
     : { color: "rgba(20, 5, 30, 0.88)" };
+  const clock = formatDamBarTooltipClockHour(label);
+
+  // Touch contact: primary DAM price only (xx.xx uah|eur); hold for full tip.
+  if (compact) {
+    const primary =
+      payload.find((entry) => entry?.name === damLineSeriesName) ||
+      payload.find((entry) => {
+        const key = String(entry?.dataKey || "");
+        return key === "damPriceKwh" || key === "damPriceEurKwh";
+      }) ||
+      payload[0];
+    const n = Number(primary?.value);
+    const unitShort =
+      damMarket === "entsoe" || preferEurDisplay ? "eur" : "uah";
+    const display = Number.isFinite(n)
+      ? `${n.toFixed(2)} ${unitShort}`
+      : "—";
+    return (
+      <div className="recharts-default-tooltip" style={tooltipContentStyle}>
+        <p
+          className="recharts-tooltip-label"
+          style={{ ...labelStyle, margin: 0 }}
+        >
+          {display}
+        </p>
+      </div>
+    );
+  }
+
   const hi =
     label != null && lostSolarHourMoney?.length === 24 ? Number(label) - 1 : -1;
   const lostSolarIncomeAtHour =
@@ -804,7 +915,7 @@ function DamLineChartTooltip({
   return (
     <div className="recharts-default-tooltip" style={tooltipContentStyle}>
       <p className="recharts-tooltip-label" style={labelStyle}>
-        {formatDamBarTooltipClockHour(label)}
+        {clock}
       </p>
       <ul
         className="recharts-tooltip-item-list"
@@ -1218,6 +1329,8 @@ export default function DamChartPanel({
   }, [commandMarkers]);
 
   const damChartMobile = useDamChartMobileLayout();
+  const { tipCompact: damTipCompact, bindHoldHandlers: damTipHold } =
+    useDamChartTooltipHold();
 
   const h = chartHeight ?? (variant === "embedded" ? 300 : 420);
   const gridBarH = 148;
@@ -1615,21 +1728,26 @@ export default function DamChartPanel({
         setPayload(data);
         return;
       }
+      // Primary OREE chart first so "Завантаження…" ends before ENTSO overlays
+      // (lazy ENTSO-E sync for ES/PL/UA can take seconds and used to block the line).
       const qOree = new URLSearchParams({ date: tradeDay });
+      const rOree = await fetch(apiUrl(`/api/dam/chart-day?${qOree}`), {
+        cache: "no-store",
+      });
+      if (!rOree.ok) throw new Error((await rOree.text()) || rOree.statusText);
+      const oreeData = await rOree.json();
+      setPayload(oreeData);
+      setLoading(false);
+
       const qBatch = new URLSearchParams({
         date: tradeDay,
         zones: ENTSOE_OREE_OVERLAY_ZONES.join(","),
       });
-      const [rOree, rBatch] = await Promise.all([
-        fetch(apiUrl(`/api/dam/chart-day?${qOree}`), { cache: "no-store" }),
-        fetch(apiUrl(`/api/dam/entsoe/chart-day-zones?${qBatch}`), {
-          cache: "no-store",
-        }),
-      ]);
-      if (!rOree.ok) throw new Error((await rOree.text()) || rOree.statusText);
-      const oreeData = await rOree.json();
-      setPayload(oreeData);
       let byZone = {};
+      const rBatch = await fetch(
+        apiUrl(`/api/dam/entsoe/chart-day-zones?${qBatch}`),
+        { cache: "no-store" },
+      );
       if (rBatch.ok) {
         const batch = await rBatch.json();
         if (batch?.ok && batch.zones) {
@@ -3404,13 +3522,13 @@ export default function DamChartPanel({
         </div>
       )}
 
-      {damMarket === "oree" && !payload?.oreeConfigured ? (
+      {damMarket === "oree" && payload && !payload.oreeConfigured ? (
         <div className="dam-banner dam-banner-warn" role="status">
           {t("damOreeNotConfigured")}
         </div>
       ) : null}
 
-      {damMarket === "entsoe" && !payload?.entsoeConfigured ? (
+      {damMarket === "entsoe" && payload && !payload.entsoeConfigured ? (
         <div className="dam-banner dam-banner-warn" role="status">
           {t("damEntsoeNotConfigured")}
         </div>
@@ -3563,6 +3681,7 @@ export default function DamChartPanel({
             <div
               className="dam-recharts-wrap dam-recharts-wrap--line-stack"
               style={{ minHeight: `calc(${h}px + 42px)` }}
+              {...damTipHold}
             >
               <ResponsiveContainer width="100%" height={h}>
                 <LineChart
@@ -3758,6 +3877,7 @@ export default function DamChartPanel({
                         entsoeOverlayUahMode={scaleOverlaysToUah}
                         preferEurDisplay={preferEurDisplay}
                         isDark={isDark}
+                        compact={damTipCompact}
                       />
                     )}
                   />
@@ -4178,7 +4298,7 @@ export default function DamChartPanel({
                 {t("damGridBarsCaption")}
               </span>
             </summary>
-            <div className="dam-energy-bars-details-body">
+            <div className="dam-energy-bars-details-body" {...damTipHold}>
               {renderSectionDateBar(
                 tradeDayGridInputRef,
                 "grid",
@@ -4281,6 +4401,29 @@ export default function DamChartPanel({
                           ? `- ${fmt1.format(Math.abs(kw))} ${unit}`
                           : `${fmt1.format(kw)} ${unit}`;
                       };
+                      const clock = formatDamBarTooltipClockHour(label);
+                      const gridKwh = formatKw(
+                        row?.gridKw,
+                        energyIsApproximate,
+                      );
+                      if (damTipCompact) {
+                        return (
+                          <div
+                            className="recharts-default-tooltip"
+                            style={barTooltipStyle}
+                          >
+                            <p
+                              className="recharts-tooltip-label"
+                              style={{
+                                color: CHART.tooltipLabelColor,
+                                margin: 0,
+                              }}
+                            >
+                              {clock} · {gridKwh}
+                            </p>
+                          </div>
+                        );
+                      }
                       const idealKw = row?.gridIdealKw;
                       const idealSoc = row?.socIdealPercent;
                       let idealLine = null;
@@ -4309,7 +4452,7 @@ export default function DamChartPanel({
                               margin: 0,
                             }}
                           >
-                            {formatDamBarTooltipClockHour(label)}
+                            {clock}
                           </p>
                           <p
                             className="recharts-tooltip-item"
@@ -4318,7 +4461,7 @@ export default function DamChartPanel({
                               margin: "4px 0 0",
                             }}
                           >
-                            {formatKw(row?.gridKw, energyIsApproximate)}
+                            {gridKwh}
                           </p>
                           {idealLine ? (
                             <p
@@ -4420,7 +4563,7 @@ export default function DamChartPanel({
                 {t("damPvLoadBarsCaption")}
               </span>
             </summary>
-            <div className="dam-energy-bars-details-body">
+            <div className="dam-energy-bars-details-body" {...damTipHold}>
               {renderSectionDateBar(
                 tradeDayPvInputRef,
                 "pv",

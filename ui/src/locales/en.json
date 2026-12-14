@@ -1483,6 +1483,7 @@
   "adminColActions": "Actions",
   "deyeBackfillLocalBypass": "Local bypass (free)",
   "damEnergyBackfillNote": "kWh for this day come from Deye Cloud counters (backfilled) — not approximate samples.",
+  "aboutNavProjects": "View implemented projects",
   "aboutNavRoi": "How we calculate",
   "aboutNavOffer": "Sample offer",
   "aboutNavEv": "EV",

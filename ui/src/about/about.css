@@ -96,6 +96,18 @@
   color: rgba(245, 245, 247, 0.72);
 }
 
+.about-case-lead-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba(252, 1, 155, 0.55);
+  text-underline-offset: 3px;
+}
+
+.about-case-lead-link:hover {
+  color: #ff65c8;
+  text-decoration-color: #fc019b;
+}
+
 .about-callout {
   margin: 0 auto 40px;
   max-width: 560px;
@@ -161,51 +173,6 @@
 
 .about-section--black .about-btn--link {
   color: #ff65c8;
-}
-
-/* Local nav */
-.about-local-nav {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  backdrop-filter: saturate(180%) blur(16px);
-  background: rgba(245, 245, 247, 0.78);
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
-}
-
-.about-local-nav__inner {
-  width: min(1120px, calc(100% - 32px));
-  margin: 0 auto;
-  min-height: 52px;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-.about-local-nav__brand {
-  font-weight: 600;
-  color: var(--about-text);
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.about-local-nav__links {
-  display: flex;
-  flex: 1;
-  gap: 18px;
-  justify-content: flex-end;
-  overflow-x: auto;
-}
-
-.about-local-nav__links a {
-  color: var(--about-muted);
-  text-decoration: none;
-  font-size: 13px;
-  white-space: nowrap;
-}
-
-.about-local-nav__links a:hover {
-  color: var(--about-text);
 }
 
 /* Hero */
@@ -976,10 +943,6 @@
 
   .about-bento__tiles {
     grid-template-columns: 1fr 1fr;
-  }
-
-  .about-local-nav__links {
-    display: none;
   }
 
   .about-hero__stats {
