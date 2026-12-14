@@ -875,7 +875,7 @@ function DamLineChartTooltip({
     : { color: "rgba(20, 5, 30, 0.88)" };
   const clock = formatDamBarTooltipClockHour(label);
 
-  // Touch contact: primary DAM price only (xx.xx uah|eur); hold for full tip.
+  // Touch contact: time + localized xx.xx uah|eur; hold for full tip.
   if (compact) {
     const primary =
       payload.find((entry) => entry?.name === damLineSeriesName) ||
@@ -885,10 +885,12 @@ function DamLineChartTooltip({
       }) ||
       payload[0];
     const n = Number(primary?.value);
-    const unitShort =
-      damMarket === "entsoe" || preferEurDisplay ? "eur" : "uah";
-    const display = Number.isFinite(n)
-      ? `${n.toFixed(2)} ${unitShort}`
+    const useEur = damMarket === "entsoe" || preferEurDisplay;
+    const unitShort = useEur
+      ? t("damTipCompactUnitEur")
+      : t("damTipCompactUnitUah");
+    const price = Number.isFinite(n)
+      ? `${fmtEur.format(n)} ${unitShort}`
       : "—";
     return (
       <div className="recharts-default-tooltip" style={tooltipContentStyle}>
@@ -896,7 +898,7 @@ function DamLineChartTooltip({
           className="recharts-tooltip-label"
           style={{ ...labelStyle, margin: 0 }}
         >
-          {display}
+          {clock} · {price}
         </p>
       </div>
     );
