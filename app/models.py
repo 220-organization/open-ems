@@ -14,10 +14,11 @@ from sqlalchemy import (
     SmallInteger,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
 class Base(DeclarativeBase):
@@ -720,3 +721,69 @@ class MarketplaceInfoPayment(Base):
     updated_on: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
+
+
+class UbetterAccount(Base):
+    """Ubetter EMS Open API tenant credentials managed from /admin."""
+
+    __tablename__ = "ubetter_account"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    key: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    username: Mapped[str] = mapped_column(String(128), nullable=False)
+    tenant_username: Mapped[str] = mapped_column(String(128), nullable=False)
+    password_enc: Mapped[str] = mapped_column(Text, nullable=False)
+    base_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class Plant(Base):
+    """Named group of ESS sources shown as one Power Flow picker entry."""
+
+    __tablename__ = "plant"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+    members: Mapped[list["PlantMember"]] = relationship(
+        "PlantMember",
+        back_populates="plant",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+    )
+
+
+class PlantMember(Base):
+    """One vendor source belonging to a plant."""
+
+    __tablename__ = "plant_member"
+    __table_args__ = (
+        UniqueConstraint("plant_id", "provider", "source_id", name="uq_plant_member_source"),
+        CheckConstraint(
+            "provider IN ('deye', 'huawei', 'ubetter', 'gridlab')",
+            name="ck_plant_member_provider",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    plant_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("plant.id", ondelete="CASCADE"), nullable=False
+    )
+    provider: Mapped[str] = mapped_column(String(16), nullable=False)
+    source_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    label: Mapped[str] = mapped_column(String(200), nullable=False, server_default="")
+    capacity_kwh: Mapped[Optional[float]] = mapped_column(Double, nullable=True)
+    plant: Mapped["Plant"] = relationship("Plant", back_populates="members")

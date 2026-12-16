@@ -69,9 +69,10 @@ HUAWEI_ENABLED: bool = _env_bool("HUAWEI_ENABLED", True)
 
 # Ubetter EMS Open API (third-party REST — device list + power-flow + manual charge/discharge).
 # Docs: https://eur.ubetter.com.cn/ems-open-api/swagger-ui/index.html (ems-open-api v1).
-# Two tenants run in parallel when both passwords are set:
+# Tenants run in parallel when their passwords are set:
 #   UBETTER_PASSWORD       → cabinettest (lab / vendor share)
 #   UBETTER_220KM_PASSWORD → dedicated 220km (prod UBT-241K Ukraine-CD01-005)
+#   UBETTER_INDEX_PASSWORD → tenant index (EU Open API)
 UBETTER_ENABLED: bool = _env_bool("UBETTER_ENABLED", True)
 UBETTER_BASE_URL: str = (
     os.environ.get("UBETTER_BASE_URL") or "https://eur.ubetter.com.cn/ems-open-api"
@@ -84,6 +85,12 @@ UBETTER_220KM_USERNAME: str = (os.environ.get("UBETTER_220KM_USERNAME") or "220k
 UBETTER_220KM_PASSWORD: str = os.environ.get("UBETTER_220KM_PASSWORD") or ""
 UBETTER_220KM_TENANT_USERNAME: str = (
     os.environ.get("UBETTER_220KM_TENANT_USERNAME") or "220km"
+).strip()
+# Tenant "index" on the EU Open API (runs alongside the others when password is set).
+UBETTER_INDEX_USERNAME: str = (os.environ.get("UBETTER_INDEX_USERNAME") or "index").strip()
+UBETTER_INDEX_PASSWORD: str = os.environ.get("UBETTER_INDEX_PASSWORD") or ""
+UBETTER_INDEX_TENANT_USERNAME: str = (
+    os.environ.get("UBETTER_INDEX_TENANT_USERNAME") or "index"
 ).strip()
 
 # GridLab External BESS API (read-only JWT) — https://gridlab.com.ua/docs
@@ -528,6 +535,9 @@ OPEN_EMS_ADMIN_PASSWORD: str = (os.environ.get("OPEN_EMS_ADMIN_PASSWORD") or "22
 OPEN_EMS_ADMIN_TOKEN: str = (
     os.environ.get("OPEN_EMS_ADMIN_TOKEN") or "openEmsAdminToken220220Ma"
 ).strip()
+# Optional Fernet key for /admin-managed secrets (ubetter_account.password_enc).
+# When empty, secret_box derives one from OPEN_EMS_ADMIN_TOKEN via HMAC-SHA256.
+OPEN_EMS_SECRET_KEY: str = (os.environ.get("OPEN_EMS_SECRET_KEY") or "").strip()
 
 # Marketplace uploads + Monobank (info unlock / publication / heatmap).
 # Docker sets MARKETPLACE_DATA_DIR=/app/data/marketplace. Local runs keep files in the repo.

@@ -3,11 +3,13 @@ import { useOpenEmsSeo } from "./useOpenEmsSeo";
 import AdminWeekCalendar from "./admin/AdminWeekCalendar";
 import BuyRequestCrud from "./admin/BuyRequestCrud";
 import MarketplaceModeration from "./admin/MarketplaceModeration";
+import PlantsCrud from "./admin/PlantsCrud";
 import RdnConsultationCrud from "./admin/RdnConsultationCrud";
+import UbetterAccountsCrud from "./admin/UbetterAccountsCrud";
 import styles from "./AdminPage.module.css";
 
 const TOKEN_KEY = "openEmsAdminToken";
-const SECTIONS = ["marketplace", "rdn", "buy"];
+const SECTIONS = ["marketplace", "rdn", "buy", "integrations", "plants"];
 
 function apiBase() {
   return (process.env.REACT_APP_API_BASE_URL || "").replace(/\/$/, "");
@@ -22,6 +24,8 @@ function isLocalAdmin() {
 function sectionLabel(t, section) {
   if (section === "rdn") return t("adminSectionRdn");
   if (section === "buy") return t("adminSectionBuyRequest");
+  if (section === "integrations") return t("adminSectionIntegrations");
+  if (section === "plants") return t("adminSectionPlants");
   return t("adminSectionMarketplace");
 }
 
@@ -44,7 +48,8 @@ export default function AdminPage({ t, locale }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
-  const [requestedConsultationCount, setRequestedConsultationCount] = useState(0);
+  const [requestedConsultationCount, setRequestedConsultationCount] =
+    useState(0);
   const [requestedBuyCount, setRequestedBuyCount] = useState(0);
   const [consultationItems, setConsultationItems] = useState([]);
   const [buyItems, setBuyItems] = useState([]);
@@ -126,7 +131,11 @@ export default function AdminPage({ t, locale }) {
             cache: "no-store",
           }),
         ]);
-        if (marketRes.status === 401 || rdnRes.status === 401 || buyRes.status === 401) {
+        if (
+          marketRes.status === 401 ||
+          rdnRes.status === 401 ||
+          buyRes.status === 401
+        ) {
           logout();
           return;
         }
@@ -166,7 +175,8 @@ export default function AdminPage({ t, locale }) {
     };
   }, [token, logout, section, calendarTick]);
 
-  const headerBadgeCount = pendingCount + requestedConsultationCount + requestedBuyCount;
+  const headerBadgeCount =
+    pendingCount + requestedConsultationCount + requestedBuyCount;
 
   const calendarItems = useMemo(
     () => [
@@ -191,7 +201,9 @@ export default function AdminPage({ t, locale }) {
         if (row.kind === "b2b") return t("adminBuyKindB2b");
         return t("adminBuyKindStation");
       }
-      return row.kind === "callback" ? t("rdnAdminKindCallback") : t("rdnAdminKindPayment");
+      return row.kind === "callback"
+        ? t("rdnAdminKindCallback")
+        : t("rdnAdminKindPayment");
     },
     [t],
   );
@@ -248,7 +260,11 @@ export default function AdminPage({ t, locale }) {
           </form>
         ) : (
           <>
-            <div className={styles.tabs} role="tablist" aria-label={t("adminSectionsAria")}>
+            <div
+              className={styles.tabs}
+              role="tablist"
+              aria-label={t("adminSectionsAria")}
+            >
               {SECTIONS.map((id) => (
                 <button
                   key={id}
@@ -263,7 +279,9 @@ export default function AdminPage({ t, locale }) {
                     <span className={styles.badge}>{pendingCount}</span>
                   ) : null}
                   {id === "rdn" && requestedConsultationCount > 0 ? (
-                    <span className={styles.badge}>{requestedConsultationCount}</span>
+                    <span className={styles.badge}>
+                      {requestedConsultationCount}
+                    </span>
                   ) : null}
                   {id === "buy" && requestedBuyCount > 0 ? (
                     <span className={styles.badge}>{requestedBuyCount}</span>
@@ -271,7 +289,10 @@ export default function AdminPage({ t, locale }) {
                 </button>
               ))}
             </div>
-            <section className={styles.calendarAlways} aria-label={t("adminWeekAria")}>
+            <section
+              className={styles.calendarAlways}
+              aria-label={t("adminWeekAria")}
+            >
               <AdminWeekCalendar
                 t={t}
                 locale={locale}
@@ -306,6 +327,12 @@ export default function AdminPage({ t, locale }) {
                 hideCalendar
                 onDataChanged={refreshCalendar}
               />
+            ) : null}
+            {section === "integrations" ? (
+              <UbetterAccountsCrud t={t} token={token} onLogout={logout} />
+            ) : null}
+            {section === "plants" ? (
+              <PlantsCrud t={t} token={token} onLogout={logout} />
             ) : null}
           </>
         )}

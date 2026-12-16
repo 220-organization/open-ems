@@ -8,3 +8,5 @@ python-dotenv>=1.0.0
 # IANA time zones for zoneinfo on minimal images (e.g. python:slim) without full system tzdata
 tzdata>=2024.1
 psutil>=6.0,<8
+# Fernet for /admin-managed integration passwords (ubetter_account.password_enc)
+cryptography>=42.0.0

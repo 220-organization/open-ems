@@ -1,0 +1,23 @@
+---
+description: Push open-ems to develop and open a PR to master — never push to master
+alwaysApply: true
+---
+
+# open-ems git push workflow
+
+When the user asks to **push**, **commit and push**, or **ship** changes in `open-ems`:
+
+1. **Never** `git push` to `master` / `origin/master` (no direct commits onto `master` either unless the user explicitly overrides this rule in the same message).
+2. Put the work on **`develop`**:
+   - Prefer committing on a local `develop` branch that tracks `origin/develop`.
+   - If the session started on `master`, create/switch to `develop`, merge or cherry-pick the commits onto `develop`, then push `develop`.
+3. Push with: `git push -u origin HEAD` while on `develop` (or `git push origin develop`).
+4. **Create a PR into `master`** with `gh pr create` (base `master`, head `develop`), same pattern as recent merges (`Merge pull request #N from …/develop`).
+   - If a develop→master PR already exists, return that URL; do not open a duplicate.
+5. After push, show the PR URL (existing or newly created). Prefer `gh pr view --json url` / `gh pr create`.
+
+## Do not
+
+- Push feature work straight to `master`
+- Force-push `master`
+- Skip the PR step when the user only said “push” (push to develop **and** ensure a PR to master exists)
