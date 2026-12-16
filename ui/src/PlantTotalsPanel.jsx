@@ -132,14 +132,11 @@ function ProgressBar({ percent, color }) {
   );
 }
 
-function OriginBlock({ title, children, defaultOpen = true }) {
-  const [open, setOpen] = useState(defaultOpen);
+function OriginBlock({ title, children, defaultOpen = false }) {
+  // Uncontrolled <details>: controlled open={false} can fire a mount toggle and
+  // flip 220 EMS open; defaultOpen keeps the initial closed/open state stable.
   return (
-    <details
-      className="hw-totals__origin"
-      open={open}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-    >
+    <details className="hw-totals__origin" defaultOpen={defaultOpen}>
       <summary className="hw-totals__origin-title">
         <span className="hw-totals__origin-title-text">{title}</span>
       </summary>
