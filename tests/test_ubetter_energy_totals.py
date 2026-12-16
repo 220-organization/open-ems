@@ -82,6 +82,39 @@ def test_monthly_retail_bars_ubetter_and_deye_mutually_exclusive(client):
     assert body.get("error") == "scope_mutually_exclusive"
 
 
+def test_landing_totals_plant_and_deye_mutually_exclusive(client):
+    r = client.get(
+        "/api/power-flow/landing-totals",
+        params={"plantId": "1", "deviceSn": "2503291033"},
+    )
+    assert r.status_code == 400
+    body = r.json()
+    assert body.get("ok") is False
+    assert body.get("error") == "landing_totals_scope_mutually_exclusive"
+
+
+def test_monthly_retail_bars_plant_and_deye_mutually_exclusive(client):
+    r = client.get(
+        "/api/power-flow/monthly-retail-tariff-bars",
+        params={"plantId": "1", "deviceSn": "2503291033", "months": 3},
+    )
+    assert r.status_code == 400
+    body = r.json()
+    assert body.get("ok") is False
+    assert body.get("error") == "scope_mutually_exclusive"
+
+
+def test_combine_import_weighted_dam():
+    from app.routers.power_flow_totals import _combine_import_weighted_dam
+
+    total, wavg = _combine_import_weighted_dam([(100.0, 4.0), (300.0, 8.0)])
+    assert abs(total - 400.0) < 1e-9
+    assert abs(wavg - 7.0) < 1e-9
+    total2, wavg2 = _combine_import_weighted_dam([(0.0, 5.0), (10.0, None)])
+    assert abs(total2 - 10.0) < 1e-9
+    assert wavg2 is None
+
+
 def test_monthly_export_bars_ubetter_and_deye_mutually_exclusive(client):
     r = client.get(
         "/api/power-flow/monthly-export-bars",

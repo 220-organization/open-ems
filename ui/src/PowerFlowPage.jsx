@@ -1156,7 +1156,8 @@ function landingTotalsIsDeviceRateScope(landingTotals) {
     s === "huawei" ||
     s === "ubetter" ||
     s === "ev_ports" ||
-    s === "gridlab"
+    s === "gridlab" ||
+    s === "plant"
   );
 }
 
@@ -4134,7 +4135,9 @@ export default function PowerFlowPage({
     const hw = selHuaweiStationCode?.trim();
     const ub = selUbetterSn?.trim();
     const gl = selGridlabDeviceId?.trim();
+    const plantId = selPlantId?.trim();
     if (selEvPortsAcdc) q.set("evPortsAcdc", selEvPortsAcdc);
+    else if (plantId) q.set("plantId", plantId);
     else if (sn) q.set("deviceSn", sn);
     else if (hw) q.set("huaweiStationCode", hw);
     else if (ub) q.set("ubetterSn", ub);
@@ -4145,6 +4148,7 @@ export default function PowerFlowPage({
     selHuaweiStationCode,
     selUbetterSn,
     selGridlabDeviceId,
+    selPlantId,
     selEvPortsAcdc,
   ]);
   const monthlyExportChartFetchUrl = useMemo(() => {
@@ -7984,6 +7988,11 @@ export default function PowerFlowPage({
         const q = new URLSearchParams({ evPortsAcdc: selEvPortsAcdc });
         return apiUrl(`/api/power-flow/landing-totals?${q}`);
       }
+      const plantId = selPlantId.trim();
+      if (plantId) {
+        const q = new URLSearchParams({ plantId });
+        return apiUrl(`/api/power-flow/landing-totals?${q}`);
+      }
       const hw = selHuaweiStationCode.trim();
       if (hw) {
         const q = new URLSearchParams({ huaweiStationCode: hw });
@@ -8046,6 +8055,7 @@ export default function PowerFlowPage({
     selHuaweiStationCode,
     selUbetterSn,
     selGridlabDeviceId,
+    selPlantId,
     selEvPortsAcdc,
     inverterListReady,
   ]);
