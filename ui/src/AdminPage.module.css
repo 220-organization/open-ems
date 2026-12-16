@@ -263,6 +263,40 @@ a.logout {
   font-weight: 400;
 }
 
+.passwordField {
+  display: flex;
+  align-items: stretch;
+  gap: 0.4rem;
+}
+
+.passwordField input {
+  flex: 1;
+  min-width: 0;
+}
+
+.passwordToggle {
+  flex: 0 0 auto;
+  border: 1px solid #b7c4bc;
+  border-radius: 8px;
+  background: #fff;
+  color: #1f6b4a;
+  font: inherit;
+  font-weight: 650;
+  font-size: 0.85rem;
+  padding: 0.55rem 0.75rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.passwordToggle:hover {
+  border-color: #1f6b4a;
+}
+
+.passwordToggle[aria-pressed="true"] {
+  background: #e8f3ed;
+  border-color: #1f6b4a;
+}
+
 .checkField {
   flex-direction: row;
   align-items: center;

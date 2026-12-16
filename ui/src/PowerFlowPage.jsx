@@ -3338,11 +3338,47 @@ export default function PowerFlowPage({
   const selEmulator = essSel.provider === "emulator";
   const selEvPortsAcdc = evPortsAcdcFromProvider(essSel.provider, essSel.id);
   const selEvPortsAggregate = selEvPortsAcdc != null;
+  const plantSelectedMembers = useMemo(() => {
+    if (!selPlantId) return [];
+    const row = plantRows.items.find(
+      (r) => String(r.id) === String(selPlantId),
+    );
+    return Array.isArray(row?.members) ? row.members : [];
+  }, [selPlantId, plantRows.items]);
+  const plantDeyeSns = useMemo(
+    () =>
+      plantSelectedMembers
+        .filter((m) => String(m.provider || "").toLowerCase() === "deye")
+        .map((m) => String(m.sourceId || "").trim())
+        .filter(Boolean),
+    [plantSelectedMembers],
+  );
+  const plantUbetterSns = useMemo(
+    () =>
+      plantSelectedMembers
+        .filter((m) => String(m.provider || "").toLowerCase() === "ubetter")
+        .map((m) => String(m.sourceId || "").trim())
+        .filter(Boolean),
+    [plantSelectedMembers],
+  );
+  const deyeToolbarSns = useMemo(() => {
+    if (selPlantId && plantDeyeSns.length) return plantDeyeSns;
+    const sn = selInverterSn?.trim();
+    return sn ? [sn] : [];
+  }, [selPlantId, plantDeyeSns, selInverterSn]);
+  const deyeToolbarPrimarySn = deyeToolbarSns[0] || "";
+  const ubetterToolbarSns = useMemo(() => {
+    if (selPlantId && plantUbetterSns.length) return plantUbetterSns;
+    const sn = selUbetterSn?.trim();
+    return sn ? [sn] : [];
+  }, [selPlantId, plantUbetterSns, selUbetterSn]);
+  const plantHasDeyeArbitrage = Boolean(selPlantId && plantDeyeSns.length);
+  const plantHasUbetterControls = Boolean(selPlantId && plantUbetterSns.length);
   const readOnlyEssSelected = Boolean(
     selHuaweiStationCode ||
     selUbetterSn ||
     selGridlabDeviceId ||
-    selPlantId ||
+    (selPlantId && !plantHasDeyeArbitrage) ||
     selEmulator,
   );
   const essAnySelected = Boolean(
@@ -4140,7 +4176,7 @@ export default function PowerFlowPage({
 
   /** No serial or prefs still loading — controls stay disabled (no click). Missing PIN in name: enabled, click opens modal. */
   const deyeWritesHardBlocked =
-    !selInverterSn || toolbarPrefsLoading || powerLimitsLoading;
+    !deyeToolbarPrimarySn || toolbarPrefsLoading || powerLimitsLoading;
   /** Night charge mode: server forces self-consumption and disables peak / low DAM; UI locks other toolbar controls. */
   const toolbarLockedByNightCharge = nightChargeEnabled;
 
@@ -4269,7 +4305,8 @@ export default function PowerFlowPage({
       clearTimeout(chargePrefSaveTimerRef.current);
       chargePrefSaveTimerRef.current = null;
     }
-    if (!selInverterSn || inverterRows.error) {
+    const prefsSn = deyeToolbarPrimarySn;
+    if (!prefsSn || (selInverterSn && inverterRows.error)) {
       setPeakDamDischargeEnabled(false);
       setDischargeSocDeltaPct(80);
       setLowDamChargeEnabled(false);
@@ -4280,10 +4317,10 @@ export default function PowerFlowPage({
       setToolbarPrefsLoading(false);
       return undefined;
     }
-    if (inverterRows.loading) {
+    if (selInverterSn && inverterRows.loading) {
       return undefined;
     }
-    if (!inverterRows.configured) {
+    if (selInverterSn && !inverterRows.configured) {
       setPeakDamDischargeEnabled(false);
       setDischargeSocDeltaPct(80);
       setLowDamChargeEnabled(false);
@@ -4298,7 +4335,7 @@ export default function PowerFlowPage({
     const load = async () => {
       setToolbarPrefsLoading(true);
       try {
-        const q = new URLSearchParams({ deviceSn: selInverterSn });
+        const q = new URLSearchParams({ deviceSn: prefsSn });
         const [rPeak, rLow, rSc, rNight, rSmart] = await Promise.all([
           fetch(`${apiUrl("/api/deye/peak-auto-discharge")}?${q}`, {
             cache: "no-store",
@@ -4449,6 +4486,7 @@ export default function PowerFlowPage({
     };
   }, [
     selInverterSn,
+    deyeToolbarPrimarySn,
     inverterRows.configured,
     inverterRows.error,
     inverterRows.loading,
@@ -4587,168 +4625,98 @@ export default function PowerFlowPage({
     t,
   ]);
 
-  const savePeakAutoPref = useCallback(
-    async (nextEnabled, nextPct, pin) => {
-      const sn = selInverterSn?.trim();
-      if (!sn) return null;
-      const body = {
-        deviceSn: sn,
-        enabled: nextEnabled,
-        dischargeSocDeltaPct: nextPct,
-      };
+  const postDeyePrefFanOut = useCallback(
+    async (path, buildBody, pin) => {
+      const sns = deyeToolbarSns;
+      if (!sns.length) return null;
       const p = pin != null ? String(pin).trim() : "";
-      if (p) body.pin = p;
-      const r = await fetch(apiUrl("/api/deye/peak-auto-discharge"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        cache: "no-store",
-      });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok || !data.ok) {
-        if (r.status === 403) {
-          clearInverterPinCache(sn);
+      let lastOk = null;
+      for (const sn of sns) {
+        const body = buildBody(sn);
+        if (p) body.pin = p;
+        const r = await fetch(apiUrl(path), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+          cache: "no-store",
+        });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok || !data.ok) {
+          if (r.status === 403) {
+            clearInverterPinCache(sn);
+            setPinCacheBust((x) => x + 1);
+          }
+          let msg = data.detail ?? r.statusText;
+          if (Array.isArray(msg)) {
+            msg = msg
+              .map((x) =>
+                x && typeof x === "object" ? x.msg || JSON.stringify(x) : x,
+              )
+              .join("; ");
+          }
+          throw new Error(String(msg || "Save failed"));
+        }
+        if (p) {
+          rememberInverterPin(sn, p);
           setPinCacheBust((x) => x + 1);
         }
-        let msg = data.detail ?? r.statusText;
-        if (Array.isArray(msg)) {
-          msg = msg
-            .map((x) =>
-              x && typeof x === "object" ? x.msg || JSON.stringify(x) : x,
-            )
-            .join("; ");
-        }
-        throw new Error(String(msg || "Save failed"));
+        lastOk = data;
       }
-      if (p) {
-        rememberInverterPin(sn, p);
-        setPinCacheBust((x) => x + 1);
-      }
-      return data;
+      return lastOk;
     },
-    [selInverterSn],
+    [deyeToolbarSns],
+  );
+
+  const savePeakAutoPref = useCallback(
+    async (nextEnabled, nextPct, pin) =>
+      postDeyePrefFanOut(
+        "/api/deye/peak-auto-discharge",
+        (sn) => ({
+          deviceSn: sn,
+          enabled: nextEnabled,
+          dischargeSocDeltaPct: nextPct,
+        }),
+        pin,
+      ),
+    [postDeyePrefFanOut],
   );
 
   const saveLowDamChargePref = useCallback(
-    async (nextEnabled, nextPct, pin) => {
-      const sn = selInverterSn?.trim();
-      if (!sn) return null;
-      const body = {
-        deviceSn: sn,
-        enabled: nextEnabled,
-        chargeSocDeltaPct: nextPct,
-      };
-      const p = pin != null ? String(pin).trim() : "";
-      if (p) body.pin = p;
-      const r = await fetch(apiUrl("/api/deye/low-dam-charge"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        cache: "no-store",
-      });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok || !data.ok) {
-        if (r.status === 403) {
-          clearInverterPinCache(sn);
-          setPinCacheBust((x) => x + 1);
-        }
-        let msg = data.detail ?? r.statusText;
-        if (Array.isArray(msg)) {
-          msg = msg
-            .map((x) =>
-              x && typeof x === "object" ? x.msg || JSON.stringify(x) : x,
-            )
-            .join("; ");
-        }
-        throw new Error(String(msg || "Save failed"));
-      }
-      if (p) {
-        rememberInverterPin(sn, p);
-        setPinCacheBust((x) => x + 1);
-      }
-      return data;
-    },
-    [selInverterSn],
+    async (nextEnabled, nextPct, pin) =>
+      postDeyePrefFanOut(
+        "/api/deye/low-dam-charge",
+        (sn) => ({
+          deviceSn: sn,
+          enabled: nextEnabled,
+          chargeSocDeltaPct: nextPct,
+        }),
+        pin,
+      ),
+    [postDeyePrefFanOut],
   );
 
   const saveNightChargePref = useCallback(
-    async (nextEnabled, nextPct, pin) => {
-      const sn = selInverterSn?.trim();
-      if (!sn) return null;
-      const body = {
-        deviceSn: sn,
-        enabled: nextEnabled,
-        chargeSocDeltaPct: nextPct,
-      };
-      const p = pin != null ? String(pin).trim() : "";
-      if (p) body.pin = p;
-      const r = await fetch(apiUrl("/api/deye/night-charge"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        cache: "no-store",
-      });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok || !data.ok) {
-        if (r.status === 403) {
-          clearInverterPinCache(sn);
-          setPinCacheBust((x) => x + 1);
-        }
-        let msg = data.detail ?? r.statusText;
-        if (Array.isArray(msg)) {
-          msg = msg
-            .map((x) =>
-              x && typeof x === "object" ? x.msg || JSON.stringify(x) : x,
-            )
-            .join("; ");
-        }
-        throw new Error(String(msg || "Save failed"));
-      }
-      if (p) {
-        rememberInverterPin(sn, p);
-        setPinCacheBust((x) => x + 1);
-      }
-      return data;
-    },
-    [selInverterSn],
+    async (nextEnabled, nextPct, pin) =>
+      postDeyePrefFanOut(
+        "/api/deye/night-charge",
+        (sn) => ({
+          deviceSn: sn,
+          enabled: nextEnabled,
+          chargeSocDeltaPct: nextPct,
+        }),
+        pin,
+      ),
+    [postDeyePrefFanOut],
   );
 
   const saveSelfConsumptionPref = useCallback(
-    async (nextEnabled, pin) => {
-      const sn = selInverterSn?.trim();
-      if (!sn) return null;
-      const body = { deviceSn: sn, enabled: nextEnabled };
-      const p = pin != null ? String(pin).trim() : "";
-      if (p) body.pin = p;
-      const r = await fetch(apiUrl("/api/deye/self-consumption"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        cache: "no-store",
-      });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok || !data.ok) {
-        if (r.status === 403) {
-          clearInverterPinCache(sn);
-          setPinCacheBust((x) => x + 1);
-        }
-        let msg = data.detail ?? r.statusText;
-        if (Array.isArray(msg)) {
-          msg = msg
-            .map((x) =>
-              x && typeof x === "object" ? x.msg || JSON.stringify(x) : x,
-            )
-            .join("; ");
-        }
-        throw new Error(String(msg || "Save failed"));
-      }
-      if (p) {
-        rememberInverterPin(sn, p);
-        setPinCacheBust((x) => x + 1);
-      }
-      return data;
-    },
-    [selInverterSn],
+    async (nextEnabled, pin) =>
+      postDeyePrefFanOut(
+        "/api/deye/self-consumption",
+        (sn) => ({ deviceSn: sn, enabled: nextEnabled }),
+        pin,
+      ),
+    [postDeyePrefFanOut],
   );
 
   const savePowerLimits = useCallback(
@@ -6673,42 +6641,52 @@ export default function PowerFlowPage({
   );
 
   const executeUbetterDischarge = useCallback(async () => {
-    const sn = selUbetterSn?.trim();
-    if (!sn || discharge2BusyRef.current) return null;
+    const sns = ubetterToolbarSns;
+    if (!sns.length || discharge2BusyRef.current) return null;
     discharge2BusyRef.current = true;
     setDischarge2Feedback("");
     try {
       const targetSoc = Math.round(Number(dischargeSocDeltaPct));
-      const r = await fetch(apiUrl("/api/ubetter/discharge"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sn,
-          dischargeSocPercent: targetSoc,
-          chargeSocPercent: 95,
-          password: UBETTER_COMMAND_PASSWORD,
-          ...ubetterPowerPayload(ubetterChargePowerKw, ubetterDischargePowerKw),
-        }),
-        cache: "no-store",
-      });
-      let data = {};
-      try {
-        data = await r.json();
-      } catch {
-        /* ignore */
+      const power = ubetterPowerPayload(
+        ubetterChargePowerKw,
+        ubetterDischargePowerKw,
+      );
+      let lastData = null;
+      let lastVerified = null;
+      for (const sn of sns) {
+        const r = await fetch(apiUrl("/api/ubetter/discharge"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sn,
+            dischargeSocPercent: targetSoc,
+            chargeSocPercent: 95,
+            password: UBETTER_COMMAND_PASSWORD,
+            ...power,
+          }),
+          cache: "no-store",
+        });
+        let data = {};
+        try {
+          data = await r.json();
+        } catch {
+          /* ignore */
+        }
+        if (!r.ok || !data.ok) {
+          const msg =
+            data.detail ?? data.reason ?? data.message ?? r.statusText;
+          return {
+            ok: false,
+            message: `${t("dischargeSoc2Error")}: ${String(msg || "Request failed")}`,
+            cloudOutput: formatUbetterCloudFeedback(data, null),
+          };
+        }
+        lastData = data;
+        lastVerified = await fetchUbetterRunStrategy(sn);
       }
-      if (!r.ok || !data.ok) {
-        const msg = data.detail ?? data.reason ?? data.message ?? r.statusText;
-        return {
-          ok: false,
-          message: `${t("dischargeSoc2Error")}: ${String(msg || "Request failed")}`,
-          cloudOutput: formatUbetterCloudFeedback(data, null),
-        };
-      }
-      const verified = await fetchUbetterRunStrategy(sn);
       const from =
-        data.startSoc != null && Number.isFinite(Number(data.startSoc))
-          ? inverterSocFmt.format(Number(data.startSoc))
+        lastData?.startSoc != null && Number.isFinite(Number(lastData.startSoc))
+          ? inverterSocFmt.format(Number(lastData.startSoc))
           : essSocPercent != null
             ? inverterSocFmt.format(Number(essSocPercent))
             : "—";
@@ -6717,7 +6695,10 @@ export default function PowerFlowPage({
       return {
         ok: true,
         message,
-        cloudOutput: formatUbetterCloudFeedback(data, verified.data),
+        cloudOutput: formatUbetterCloudFeedback(
+          lastData,
+          lastVerified?.data ?? null,
+        ),
       };
     } catch (e) {
       const err = e instanceof Error ? e.message : String(e);
@@ -6730,7 +6711,7 @@ export default function PowerFlowPage({
       discharge2BusyRef.current = false;
     }
   }, [
-    selUbetterSn,
+    ubetterToolbarSns,
     dischargeSocDeltaPct,
     essSocPercent,
     inverterSocFmt,
@@ -6740,8 +6721,8 @@ export default function PowerFlowPage({
   ]);
 
   const executeUbetterCharge = useCallback(async () => {
-    const sn = selUbetterSn?.trim();
-    if (!sn || charge2BusyRef.current) return null;
+    const sns = ubetterToolbarSns;
+    if (!sns.length || charge2BusyRef.current) return null;
     charge2BusyRef.current = true;
     setDischarge2Feedback("");
     try {
@@ -6753,36 +6734,46 @@ export default function PowerFlowPage({
         cur != null
           ? Math.min(100, Math.round(cur + Number(chargeSocDeltaPct)))
           : 95;
-      const r = await fetch(apiUrl("/api/ubetter/charge"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sn,
-          chargeSocPercent: chargeTarget,
-          dischargeSocPercent: 10,
-          password: UBETTER_COMMAND_PASSWORD,
-          ...ubetterPowerPayload(ubetterChargePowerKw, ubetterDischargePowerKw),
-        }),
-        cache: "no-store",
-      });
-      let data = {};
-      try {
-        data = await r.json();
-      } catch {
-        /* ignore */
+      const power = ubetterPowerPayload(
+        ubetterChargePowerKw,
+        ubetterDischargePowerKw,
+      );
+      let lastData = null;
+      let lastVerified = null;
+      for (const sn of sns) {
+        const r = await fetch(apiUrl("/api/ubetter/charge"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            sn,
+            chargeSocPercent: chargeTarget,
+            dischargeSocPercent: 10,
+            password: UBETTER_COMMAND_PASSWORD,
+            ...power,
+          }),
+          cache: "no-store",
+        });
+        let data = {};
+        try {
+          data = await r.json();
+        } catch {
+          /* ignore */
+        }
+        if (!r.ok || !data.ok) {
+          const msg =
+            data.detail ?? data.reason ?? data.message ?? r.statusText;
+          return {
+            ok: false,
+            message: `${t("chargeSoc2Error")}: ${String(msg || "Request failed")}`,
+            cloudOutput: formatUbetterCloudFeedback(data, null),
+          };
+        }
+        lastData = data;
+        lastVerified = await fetchUbetterRunStrategy(sn);
       }
-      if (!r.ok || !data.ok) {
-        const msg = data.detail ?? data.reason ?? data.message ?? r.statusText;
-        return {
-          ok: false,
-          message: `${t("chargeSoc2Error")}: ${String(msg || "Request failed")}`,
-          cloudOutput: formatUbetterCloudFeedback(data, null),
-        };
-      }
-      const verified = await fetchUbetterRunStrategy(sn);
       const from =
-        data.startSoc != null && Number.isFinite(Number(data.startSoc))
-          ? inverterSocFmt.format(Number(data.startSoc))
+        lastData?.startSoc != null && Number.isFinite(Number(lastData.startSoc))
+          ? inverterSocFmt.format(Number(lastData.startSoc))
           : cur != null
             ? inverterSocFmt.format(cur)
             : "—";
@@ -6791,7 +6782,10 @@ export default function PowerFlowPage({
       return {
         ok: true,
         message,
-        cloudOutput: formatUbetterCloudFeedback(data, verified.data),
+        cloudOutput: formatUbetterCloudFeedback(
+          lastData,
+          lastVerified?.data ?? null,
+        ),
       };
     } catch (e) {
       const err = e instanceof Error ? e.message : String(e);
@@ -6804,7 +6798,7 @@ export default function PowerFlowPage({
       charge2BusyRef.current = false;
     }
   }, [
-    selUbetterSn,
+    ubetterToolbarSns,
     chargeSocDeltaPct,
     essSocPercent,
     inverterSocFmt,
@@ -6814,10 +6808,10 @@ export default function PowerFlowPage({
   ]);
 
   const requestDischarge2Pct = useCallback(() => {
-    const ubSn = selUbetterSn?.trim();
-    const deviceSn = selInverterSn?.trim();
+    const ubSn = ubetterToolbarSns[0] || "";
+    const deviceSn = deyeToolbarPrimarySn;
     if ((!ubSn && !deviceSn) || discharge2BusyRef.current) return;
-    if (ubSn) {
+    if (ubSn && !deyeToolbarPrimarySn) {
       if (
         !essSocHasKey ||
         essSocPercent == null ||
@@ -6875,8 +6869,8 @@ export default function PowerFlowPage({
     setDischargeConfirmPin("");
     setDischargeConfirmOpen(true);
   }, [
-    selInverterSn,
-    selUbetterSn,
+    deyeToolbarPrimarySn,
+    ubetterToolbarSns,
     remoteWriteConfigured,
     essSocHasKey,
     essSocPercent,
@@ -6886,10 +6880,10 @@ export default function PowerFlowPage({
   ]);
 
   const requestCharge2Pct = useCallback(() => {
-    const ubSn = selUbetterSn?.trim();
-    const deviceSn = selInverterSn?.trim();
+    const ubSn = ubetterToolbarSns[0] || "";
+    const deviceSn = deyeToolbarPrimarySn;
     if ((!ubSn && !deviceSn) || charge2BusyRef.current) return;
-    if (ubSn) {
+    if (ubSn && !deyeToolbarPrimarySn) {
       if (
         !essSocHasKey ||
         essSocPercent == null ||
@@ -6937,8 +6931,8 @@ export default function PowerFlowPage({
     setChargeConfirmPin("");
     setChargeConfirmOpen(true);
   }, [
-    selInverterSn,
-    selUbetterSn,
+    deyeToolbarPrimarySn,
+    ubetterToolbarSns,
     remoteWriteConfigured,
     essSocHasKey,
     essSocPercent,
@@ -7224,7 +7218,7 @@ export default function PowerFlowPage({
       setRemoteWriteNeedsPinOpen(true);
       return;
     }
-    const sn = selInverterSn?.trim();
+    const sn = deyeToolbarPrimarySn;
     if (!sn || toolbarSubmitBusy) return;
     const cached = readCachedInverterPin(sn);
     if (cached || selInverterEvportBound) {
@@ -7234,7 +7228,7 @@ export default function PowerFlowPage({
     setWritePinGate({ kind: "toolbar" });
   }, [
     remoteWriteConfigured,
-    selInverterSn,
+    deyeToolbarPrimarySn,
     toolbarSubmitBusy,
     selInverterEvportBound,
     submitDeyeToolbar,
@@ -7246,7 +7240,7 @@ export default function PowerFlowPage({
   }, []);
 
   const confirmDischargeFromModal = useCallback(() => {
-    if (selUbetterSn.trim()) {
+    if (ubetterToolbarSns.length && !deyeToolbarPrimarySn) {
       if (ubetterCommandPassword.trim() !== UBETTER_COMMAND_PASSWORD) {
         setUbetterCommandPasswordError(t("ubetterCommandPasswordWrong"));
         return;
@@ -7304,7 +7298,8 @@ export default function PowerFlowPage({
   }, [
     executeDischarge2Pct,
     executeUbetterDischarge,
-    selUbetterSn,
+    ubetterToolbarSns,
+    deyeToolbarPrimarySn,
     ubetterCommandPassword,
     selInverterPinRequired,
     dischargeConfirmPin,
@@ -7318,7 +7313,7 @@ export default function PowerFlowPage({
   }, []);
 
   const confirmChargeFromModal = useCallback(() => {
-    if (selUbetterSn.trim()) {
+    if (ubetterToolbarSns.length && !deyeToolbarPrimarySn) {
       if (ubetterCommandPassword.trim() !== UBETTER_COMMAND_PASSWORD) {
         setUbetterCommandPasswordError(t("ubetterCommandPasswordWrong"));
         return;
@@ -7376,7 +7371,8 @@ export default function PowerFlowPage({
   }, [
     executeCharge2Pct,
     executeUbetterCharge,
-    selUbetterSn,
+    ubetterToolbarSns,
+    deyeToolbarPrimarySn,
     ubetterCommandPassword,
     selInverterPinRequired,
     chargeConfirmPin,
@@ -9891,6 +9887,11 @@ export default function PowerFlowPage({
                       ? selGridlabDeviceId || undefined
                       : undefined
                   }
+                  plantId={
+                    essSel.provider === "plant" && plantListReady
+                      ? selPlantId || undefined
+                      : undefined
+                  }
                   evPortsAcdc={selEvPortsAcdc || undefined}
                   liveEvPortsPowerW={
                     selEvPortsAcdc && evPortsLive.powerW != null
@@ -9975,15 +9976,26 @@ export default function PowerFlowPage({
                             </div>
                           </div>
                         </div>
-                      ) : selHuaweiStationCode ||
-                        selEvPortsAggregate ||
-                        selGridlabDeviceId ? null : selUbetterSn &&
+                      ) : null}
+                      {!selHuaweiStationCode &&
+                      !selEvPortsAggregate &&
+                      !selGridlabDeviceId &&
+                      ((selUbetterSn &&
                         ubetterListReady &&
                         !ubetterRows.error &&
-                        !ubetterRows.authFailed ? (
+                        !ubetterRows.authFailed) ||
+                        plantHasUbetterControls) ? (
                         <div className="pf-header-discharge-row">
                           <div className="pf-discharge-toolbar pf-discharge-toolbar--combined">
                             <div className="pf-deye-command-stack">
+                              {plantHasUbetterControls ? (
+                                <p className="pf-deye-command-hint">
+                                  {t("arbitrageSettings")}
+                                  {plantUbetterSns.length > 1
+                                    ? ` · ${plantUbetterSns.length}`
+                                    : ""}
+                                </p>
+                              ) : null}
                               <div className="pf-grid-discharge-actions pf-grid-discharge-actions--header pf-deye-command-line">
                                 <div className="pf-discharge-delta-controls">
                                   <button
@@ -9992,7 +10004,8 @@ export default function PowerFlowPage({
                                     onClick={requestDischarge2Pct}
                                     disabled={
                                       dischargeGoDisabledInsufficientSoc ||
-                                      ubetterLiveLoading ||
+                                      (Boolean(selUbetterSn) &&
+                                        ubetterLiveLoading) ||
                                       !essSocHasKey
                                     }
                                     aria-label={t("dischargeGoAria")}
@@ -10057,144 +10070,204 @@ export default function PowerFlowPage({
                                   </select>
                                 </div>
                               </div>
-                              <div className="pf-grid-discharge-actions pf-grid-discharge-actions--header pf-deye-command-line pf-deye-command-line--limits">
-                                <div className="pf-power-limit-row">
-                                  <label className="pf-power-limit-field">
-                                    <span>{t("ubetterStrategyLabel")}</span>
-                                    <select
-                                      id="pf-ubetter-strategy-select"
-                                      className="pf-power-limit-input pf-power-limit-select pf-ubetter-strategy-select"
-                                      value={ubetterStrategyCode}
-                                      disabled={
-                                        ubetterStrategyLoading ||
-                                        ubetterStrategyBusy ||
-                                        ubetterLiveLoading
-                                      }
-                                      aria-label={t("ubetterStrategyAria")}
-                                      onChange={(e) =>
-                                        setUbetterStrategyCode(e.target.value)
-                                      }
-                                    >
-                                      {ubetterStrategyChoices(
-                                        ubetterStrategyCode,
-                                      ).map((code) => (
-                                        <option key={code} value={String(code)}>
-                                          {t(`ubetterStrategy${code}`)}
-                                        </option>
-                                      ))}
-                                    </select>
-                                  </label>
-                                  <label className="pf-power-limit-field">
-                                    <span>{t("ubetterChargePower")}</span>
-                                    <input
-                                      id="pf-ubetter-charge-power"
-                                      className="pf-power-limit-input"
-                                      type="number"
-                                      inputMode="decimal"
-                                      min="1"
-                                      max="500"
-                                      step="1"
-                                      value={ubetterChargePowerKw}
-                                      disabled={
-                                        ubetterStrategyLoading ||
-                                        ubetterStrategyBusy ||
-                                        !ubetterStrategyHasChargePower(
-                                          ubetterStrategyCode,
-                                        )
-                                      }
-                                      aria-label={t("ubetterChargePowerAria")}
-                                      onChange={(e) =>
-                                        setUbetterChargePowerKw(e.target.value)
-                                      }
-                                    />
-                                    <span>{t("powerLimitUnit")}</span>
-                                  </label>
-                                  <label className="pf-power-limit-field">
-                                    <span>{t("ubetterDischargePower")}</span>
-                                    <input
-                                      id="pf-ubetter-discharge-power"
-                                      className="pf-power-limit-input"
-                                      type="number"
-                                      inputMode="decimal"
-                                      min="1"
-                                      max="500"
-                                      step="1"
-                                      value={ubetterDischargePowerKw}
-                                      disabled={
-                                        ubetterStrategyLoading ||
-                                        ubetterStrategyBusy ||
-                                        !ubetterStrategyHasDischargePower(
-                                          ubetterStrategyCode,
-                                        )
-                                      }
-                                      aria-label={t(
-                                        "ubetterDischargePowerAria",
-                                      )}
-                                      onChange={(e) =>
-                                        setUbetterDischargePowerKw(
-                                          e.target.value,
-                                        )
-                                      }
-                                    />
-                                    <span>{t("powerLimitUnit")}</span>
-                                  </label>
-                                  <button
-                                    type="button"
-                                    className={`pf-discharge-btn pf-discharge-go-btn pf-ubetter-strategy-submit${
-                                      ubetterStrategyDirty
-                                        ? " pf-ubetter-strategy-submit--dirty"
-                                        : ""
-                                    }`}
-                                    disabled={
-                                      ubetterStrategyLoading ||
-                                      ubetterStrategyBusy ||
-                                      ubetterLiveLoading ||
-                                      !ubetterStrategyWritable(
-                                        ubetterStrategyCode,
-                                      )
-                                    }
-                                    onClick={requestUbetterStrategySubmit}
-                                  >
-                                    {ubetterStrategyBusy
-                                      ? t("ubetterStrategySubmitting")
-                                      : t("ubetterStrategySubmit")}
-                                  </button>
+                              {plantHasUbetterControls && !selUbetterSn ? (
+                                <div className="pf-grid-discharge-actions pf-grid-discharge-actions--header pf-deye-command-line pf-deye-command-line--limits">
+                                  <div className="pf-power-limit-row">
+                                    <label className="pf-power-limit-field">
+                                      <span>{t("ubetterChargePower")}</span>
+                                      <input
+                                        id="pf-plant-ubetter-charge-power"
+                                        className="pf-power-limit-input"
+                                        type="number"
+                                        inputMode="decimal"
+                                        min="1"
+                                        max="500"
+                                        step="1"
+                                        value={ubetterChargePowerKw}
+                                        aria-label={t("ubetterChargePowerAria")}
+                                        onChange={(e) =>
+                                          setUbetterChargePowerKw(
+                                            e.target.value,
+                                          )
+                                        }
+                                      />
+                                      <span>{t("powerLimitUnit")}</span>
+                                    </label>
+                                    <label className="pf-power-limit-field">
+                                      <span>{t("ubetterDischargePower")}</span>
+                                      <input
+                                        id="pf-plant-ubetter-discharge-power"
+                                        className="pf-power-limit-input"
+                                        type="number"
+                                        inputMode="decimal"
+                                        min="1"
+                                        max="500"
+                                        step="1"
+                                        value={ubetterDischargePowerKw}
+                                        aria-label={t(
+                                          "ubetterDischargePowerAria",
+                                        )}
+                                        onChange={(e) =>
+                                          setUbetterDischargePowerKw(
+                                            e.target.value,
+                                          )
+                                        }
+                                      />
+                                      <span>{t("powerLimitUnit")}</span>
+                                    </label>
+                                  </div>
                                 </div>
-                                {ubetterStrategySlots.length ? (
-                                  <p className="pf-ubetter-slots">
-                                    {t("ubetterSlotsLabel")}:{" "}
-                                    {ubetterStrategySlots
-                                      .map((slot) => {
-                                        const mode = Number(slot.mode);
-                                        const label =
-                                          mode === 1
-                                            ? t("ubetterChargePower")
-                                            : mode === 2
-                                              ? t("ubetterDischargePower")
-                                              : t("ubetterSlotIdle");
-                                        const power =
-                                          slot.power != null &&
-                                          Number(slot.power) > 0
-                                            ? ` ${Number(slot.power)} ${t("powerLimitUnit")}`
-                                            : "";
-                                        return `${slot.startTime || "?"}–${slot.endTime || "?"} ${label}${power}`;
-                                      })
-                                      .join(" · ")}
-                                  </p>
-                                ) : null}
-                              </div>
+                              ) : (
+                                <div className="pf-grid-discharge-actions pf-grid-discharge-actions--header pf-deye-command-line pf-deye-command-line--limits">
+                                  <div className="pf-power-limit-row">
+                                    <label className="pf-power-limit-field">
+                                      <span>{t("ubetterStrategyLabel")}</span>
+                                      <select
+                                        id="pf-ubetter-strategy-select"
+                                        className="pf-power-limit-input pf-power-limit-select pf-ubetter-strategy-select"
+                                        value={ubetterStrategyCode}
+                                        disabled={
+                                          ubetterStrategyLoading ||
+                                          ubetterStrategyBusy ||
+                                          ubetterLiveLoading
+                                        }
+                                        aria-label={t("ubetterStrategyAria")}
+                                        onChange={(e) =>
+                                          setUbetterStrategyCode(e.target.value)
+                                        }
+                                      >
+                                        {ubetterStrategyChoices(
+                                          ubetterStrategyCode,
+                                        ).map((code) => (
+                                          <option
+                                            key={code}
+                                            value={String(code)}
+                                          >
+                                            {t(`ubetterStrategy${code}`)}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </label>
+                                    <label className="pf-power-limit-field">
+                                      <span>{t("ubetterChargePower")}</span>
+                                      <input
+                                        id="pf-ubetter-charge-power"
+                                        className="pf-power-limit-input"
+                                        type="number"
+                                        inputMode="decimal"
+                                        min="1"
+                                        max="500"
+                                        step="1"
+                                        value={ubetterChargePowerKw}
+                                        disabled={
+                                          ubetterStrategyLoading ||
+                                          ubetterStrategyBusy ||
+                                          !ubetterStrategyHasChargePower(
+                                            ubetterStrategyCode,
+                                          )
+                                        }
+                                        aria-label={t("ubetterChargePowerAria")}
+                                        onChange={(e) =>
+                                          setUbetterChargePowerKw(
+                                            e.target.value,
+                                          )
+                                        }
+                                      />
+                                      <span>{t("powerLimitUnit")}</span>
+                                    </label>
+                                    <label className="pf-power-limit-field">
+                                      <span>{t("ubetterDischargePower")}</span>
+                                      <input
+                                        id="pf-ubetter-discharge-power"
+                                        className="pf-power-limit-input"
+                                        type="number"
+                                        inputMode="decimal"
+                                        min="1"
+                                        max="500"
+                                        step="1"
+                                        value={ubetterDischargePowerKw}
+                                        disabled={
+                                          ubetterStrategyLoading ||
+                                          ubetterStrategyBusy ||
+                                          !ubetterStrategyHasDischargePower(
+                                            ubetterStrategyCode,
+                                          )
+                                        }
+                                        aria-label={t(
+                                          "ubetterDischargePowerAria",
+                                        )}
+                                        onChange={(e) =>
+                                          setUbetterDischargePowerKw(
+                                            e.target.value,
+                                          )
+                                        }
+                                      />
+                                      <span>{t("powerLimitUnit")}</span>
+                                    </label>
+                                    <button
+                                      type="button"
+                                      className={`pf-discharge-btn pf-discharge-go-btn pf-ubetter-strategy-submit${
+                                        ubetterStrategyDirty
+                                          ? " pf-ubetter-strategy-submit--dirty"
+                                          : ""
+                                      }`}
+                                      disabled={
+                                        ubetterStrategyLoading ||
+                                        ubetterStrategyBusy ||
+                                        ubetterLiveLoading ||
+                                        !ubetterStrategyWritable(
+                                          ubetterStrategyCode,
+                                        )
+                                      }
+                                      onClick={requestUbetterStrategySubmit}
+                                    >
+                                      {ubetterStrategyBusy
+                                        ? t("ubetterStrategySubmitting")
+                                        : t("ubetterStrategySubmit")}
+                                    </button>
+                                  </div>
+                                  {ubetterStrategySlots.length ? (
+                                    <p className="pf-ubetter-slots">
+                                      {t("ubetterSlotsLabel")}:{" "}
+                                      {ubetterStrategySlots
+                                        .map((slot) => {
+                                          const mode = Number(slot.mode);
+                                          const label =
+                                            mode === 1
+                                              ? t("ubetterChargePower")
+                                              : mode === 2
+                                                ? t("ubetterDischargePower")
+                                                : t("ubetterSlotIdle");
+                                          const power =
+                                            slot.power != null &&
+                                            Number(slot.power) > 0
+                                              ? ` ${Number(slot.power)} ${t("powerLimitUnit")}`
+                                              : "";
+                                          return `${slot.startTime || "?"}–${slot.endTime || "?"} ${label}${power}`;
+                                        })
+                                        .join(" · ")}
+                                    </p>
+                                  ) : null}
+                                </div>
+                              )}
                             </div>
                           </div>
                         </div>
-                      ) : selHuaweiStationCode ||
-                        selUbetterSn ||
-                        selGridlabDeviceId ||
-                        selEvPortsAggregate ? null : (
+                      ) : null}
+                      {(selInverterSn || plantHasDeyeArbitrage) &&
+                      !selHuaweiStationCode &&
+                      !selUbetterSn &&
+                      !selGridlabDeviceId &&
+                      !selEvPortsAggregate ? (
                         <div className="pf-header-discharge-row">
                           <details className="pf-arbitrage-details pf-roi-details">
                             <summary className="pf-arbitrage-details-summary pf-roi-details-summary">
                               <span className="pf-arbitrage-details-summary-label pf-roi-details-summary-label">
                                 {t("arbitrageSettings")}
+                                {plantHasDeyeArbitrage &&
+                                plantDeyeSns.length > 1
+                                  ? ` · ${plantDeyeSns.length}`
+                                  : ""}
                               </span>
                             </summary>
                             <div className="pf-arbitrage-details-body">
@@ -10259,7 +10332,7 @@ export default function PowerFlowPage({
                                               deyeWritesHardBlocked ||
                                               toolbarLockedByNightCharge ||
                                               dischargeGoDisabledInsufficientSoc ||
-                                              (Boolean(selInverterSn.trim()) &&
+                                              (Boolean(deyeToolbarPrimarySn) &&
                                                 !essSocHasKey)
                                             }
                                             aria-pressed={
@@ -10660,7 +10733,7 @@ export default function PowerFlowPage({
                                     deyeWritesHardBlocked ||
                                     toolbarSubmitBusy ||
                                     powerLimitBusy ||
-                                    !selInverterSn?.trim() ||
+                                    !deyeToolbarPrimarySn ||
                                     !toolbarNeedsSubmit
                                   }
                                   onClick={requestToolbarSubmit}
@@ -10673,7 +10746,7 @@ export default function PowerFlowPage({
                             </div>
                           </details>
                         </div>
-                      )}
+                      ) : null}
                     </>
                   )
                 ) : null}
@@ -10887,7 +10960,7 @@ export default function PowerFlowPage({
                     ),
                   })}
                 </p>
-                {selUbetterSn.trim() ? (
+                {ubetterToolbarSns.length && !deyeToolbarPrimarySn ? (
                   <div className="pf-modal-pin-row">
                     <label
                       htmlFor="pf-discharge-ubetter-password"
@@ -10948,8 +11021,9 @@ export default function PowerFlowPage({
                     className="pf-modal-btn pf-modal-btn--primary"
                     onClick={confirmDischargeFromModal}
                     disabled={
-                      Boolean(selUbetterSn.trim()) &&
-                      !ubetterCommandPassword.trim()
+                      Boolean(
+                        ubetterToolbarSns.length && !deyeToolbarPrimarySn,
+                      ) && !ubetterCommandPassword.trim()
                     }
                   >
                     {t("dischargeConfirmOk")}
@@ -10982,7 +11056,7 @@ export default function PowerFlowPage({
                     ),
                   })}
                 </p>
-                {selUbetterSn.trim() ? (
+                {ubetterToolbarSns.length && !deyeToolbarPrimarySn ? (
                   <div className="pf-modal-pin-row">
                     <label
                       htmlFor="pf-charge-ubetter-password"
@@ -11043,8 +11117,9 @@ export default function PowerFlowPage({
                     className="pf-modal-btn pf-modal-btn--primary pf-modal-btn--charge"
                     onClick={confirmChargeFromModal}
                     disabled={
-                      Boolean(selUbetterSn.trim()) &&
-                      !ubetterCommandPassword.trim()
+                      Boolean(
+                        ubetterToolbarSns.length && !deyeToolbarPrimarySn,
+                      ) && !ubetterCommandPassword.trim()
                     }
                   >
                     {t("chargeConfirmOk")}

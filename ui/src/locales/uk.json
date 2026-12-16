@@ -1411,6 +1411,8 @@
   "adminUbetterEnabled": "Увімкнено",
   "adminUbetterPassword": "Пароль",
   "adminUbetterPasswordKeep": "Пароль (залиште порожнім, щоб не змінювати)",
+  "adminUbetterPasswordShow": "Показати",
+  "adminUbetterPasswordHide": "Сховати",
   "adminUbetterBaseUrl": "Base URL (необов'язково)",
   "adminUbetterTest": "Перевірити",
   "adminUbetterDeleteConfirm": "Видалити тенант {{key}}?",

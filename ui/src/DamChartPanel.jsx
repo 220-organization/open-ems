@@ -889,9 +889,7 @@ function DamLineChartTooltip({
     const unitShort = useEur
       ? t("damTipCompactUnitEur")
       : t("damTipCompactUnitUah");
-    const price = Number.isFinite(n)
-      ? `${fmtEur.format(n)} ${unitShort}`
-      : "—";
+    const price = Number.isFinite(n) ? `${fmtEur.format(n)} ${unitShort}` : "—";
     return (
       <div className="recharts-default-tooltip" style={tooltipContentStyle}>
         <p
@@ -1000,6 +998,7 @@ function kyivHourIndexNowForDate(tradeDayIso) {
  * @param {string} [huaweiStationCode] — FusionSolar plant code; grid/PV/load bars from DB (`/api/huawei/station-hourly`). Mutually exclusive with Deye bar data in practice.
  * @param {string} [ubetterDeviceSn] — Ubetter EMS device SN; energy totals from `/api/ubetter/energy`.
  * @param {string} [gridlabDeviceId] — GridLab BESS device id; SoC history from `/api/gridlab/soc-history-day`.
+ * @param {string} [plantId] — Plant id; aggregated SoC/energy from `/api/plants/{id}/soc-history-day`.
  * @param {'dc' | 'ac' | 'bb'} [evPortsAcdc] — EV fleet (fast/slow/BB chargers); grid import bars from DB (`/api/b2b/ev-ports-hourly`).
  * @param {number} [liveEvPortsPowerW] — live aggregate EV power (W) for current-hour overlay when DB samples are sparse.
  * @param {number} [liveSocPercent] — current SoC (cluster average when several inverters). Replaces today's blue-line point.
@@ -1019,6 +1018,7 @@ export default function DamChartPanel({
   huaweiStationCode: huaweiStationCodeProp,
   ubetterDeviceSn: ubetterDeviceSnProp,
   gridlabDeviceId: gridlabDeviceIdProp,
+  plantId: plantIdProp,
   evPortsAcdc: evPortsAcdcProp,
   liveEvPortsPowerW,
   liveSocPercent,
@@ -1183,6 +1183,7 @@ export default function DamChartPanel({
     (ubetterDeviceSnProp && String(ubetterDeviceSnProp).trim()) || "";
   const effectiveGridlabDevice =
     (gridlabDeviceIdProp && String(gridlabDeviceIdProp).trim()) || "";
+  const effectivePlantId = (plantIdProp && String(plantIdProp).trim()) || "";
   const effectiveEvPortsAcdc =
     evPortsAcdcProp === "dc" ||
     evPortsAcdcProp === "ac" ||
@@ -1249,20 +1250,23 @@ export default function DamChartPanel({
     effectiveHuaweiStation ||
     effectiveEvPortsAcdc ||
     effectiveUbetterDevice ||
-    effectiveGridlabDevice,
+    effectiveGridlabDevice ||
+    effectivePlantId,
   );
   const showPvLoadBars = Boolean(
     emulatorMode ||
     effectiveInverterSn ||
     effectiveHuaweiStation ||
     effectiveUbetterDevice ||
-    effectiveGridlabDevice,
+    effectiveGridlabDevice ||
+    effectivePlantId,
   );
   const showDeyeExtras = Boolean(
     emulatorMode ||
     ((effectiveInverterSn ||
       effectiveUbetterDevice ||
-      effectiveGridlabDevice) &&
+      effectiveGridlabDevice ||
+      effectivePlantId) &&
       !effectiveHuaweiStation),
   );
 
@@ -1799,7 +1803,8 @@ export default function DamChartPanel({
       effectiveHuaweiStation ||
       (!effectiveInverterSn &&
         !effectiveUbetterDevice &&
-        !effectiveGridlabDevice)
+        !effectiveGridlabDevice &&
+        !effectivePlantId)
     ) {
       setSocPayload(null);
       setSocError("");
@@ -1815,7 +1820,10 @@ export default function DamChartPanel({
       try {
         let path;
         let q;
-        if (effectiveGridlabDevice) {
+        if (effectivePlantId) {
+          path = `/api/plants/${encodeURIComponent(effectivePlantId)}/soc-history-day`;
+          q = new URLSearchParams({ date: tradeDay });
+        } else if (effectiveGridlabDevice) {
           path = "/api/gridlab/soc-history-day";
           q = new URLSearchParams({
             deviceId: effectiveGridlabDevice,
@@ -1839,6 +1847,13 @@ export default function DamChartPanel({
         const data = await r.json();
         if (cancelled) return;
         setSocPayload(data);
+        if (
+          effectivePlantId &&
+          data?.capacityKwh != null &&
+          Number.isFinite(Number(data.capacityKwh))
+        ) {
+          setBatteryCapacityKwh(Number(data.capacityKwh));
+        }
       } catch (e) {
         if (!cancelled && initial)
           setSocError(e instanceof Error ? e.message : String(e));
@@ -1868,18 +1883,19 @@ export default function DamChartPanel({
     effectiveInverterSn,
     effectiveUbetterDevice,
     effectiveGridlabDevice,
+    effectivePlantId,
     effectiveHuaweiStation,
     emulatorMode,
   ]);
 
-  // Ideal arbitrage: capacity, charge/discharge limits, and D−1 load/PV (Deye only).
+  // Ideal arbitrage: capacity, charge/discharge limits, and D−1 load/PV (Deye or plant).
   useEffect(() => {
     if (
       emulatorMode ||
-      !effectiveInverterSn ||
       effectiveHuaweiStation ||
       effectiveUbetterDevice ||
-      effectiveGridlabDevice
+      effectiveGridlabDevice ||
+      (!effectiveInverterSn && !effectivePlantId)
     ) {
       setPrevDaySocPayload(null);
       setBatteryCapacityKwh(null);
@@ -1890,6 +1906,27 @@ export default function DamChartPanel({
     const prevDay = addCalendarDays(tradeDay, -1);
     (async () => {
       try {
+        if (effectivePlantId) {
+          const prevRes = await fetch(
+            apiUrl(
+              `/api/plants/${encodeURIComponent(effectivePlantId)}/soc-history-day?${new URLSearchParams(
+                { date: prevDay },
+              )}`,
+            ),
+            { cache: "no-store" },
+          );
+          const prevJson = await prevRes.json().catch(() => ({}));
+          if (cancelled) return;
+          const capFromPrev =
+            prevJson?.capacityKwh != null &&
+            Number.isFinite(Number(prevJson.capacityKwh))
+              ? Number(prevJson.capacityKwh)
+              : null;
+          setBatteryCapacityKwh(capFromPrev);
+          setBatteryPowerLimitsKw(null);
+          setPrevDaySocPayload(prevJson?.ok ? prevJson : null);
+          return;
+        }
         const [capRes, limRes, prevRes] = await Promise.all([
           fetch(
             apiUrl(
@@ -1967,6 +2004,7 @@ export default function DamChartPanel({
   }, [
     tradeDay,
     effectiveInverterSn,
+    effectivePlantId,
     effectiveHuaweiStation,
     effectiveUbetterDevice,
     effectiveGridlabDevice,

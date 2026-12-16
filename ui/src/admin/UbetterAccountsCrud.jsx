@@ -38,6 +38,7 @@ export default function UbetterAccountsCrud({ t, token, onLogout }) {
   const [testResult, setTestResult] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -185,6 +186,7 @@ export default function UbetterAccountsCrud({ t, token, onLogout }) {
           disabled={busy}
           onClick={() => {
             setDraft(emptyDraft());
+            setShowPassword(false);
             setTestResult("");
           }}
         >
@@ -224,6 +226,7 @@ export default function UbetterAccountsCrud({ t, token, onLogout }) {
                       disabled={busy}
                       onClick={() => {
                         setDraft(draftFromRow(row));
+                        setShowPassword(false);
                         setTestResult("");
                       }}
                     >
@@ -289,15 +292,34 @@ export default function UbetterAccountsCrud({ t, token, onLogout }) {
                 ? t("adminUbetterPasswordKeep")
                 : t("adminUbetterPassword")}
             </span>
-            <input
-              type="password"
-              value={draft.password}
-              onChange={(e) => setDraft({ ...draft, password: e.target.value })}
-              required={!draft.id}
-              maxLength={256}
-              placeholder={draft.hasPassword ? "••••••••" : ""}
-              autoComplete="new-password"
-            />
+            <div className={styles.passwordField}>
+              <input
+                type={showPassword ? "text" : "password"}
+                value={draft.password}
+                onChange={(e) =>
+                  setDraft({ ...draft, password: e.target.value })
+                }
+                required={!draft.id}
+                maxLength={256}
+                placeholder={draft.hasPassword ? "••••••••" : ""}
+                autoComplete="new-password"
+              />
+              <button
+                type="button"
+                className={styles.passwordToggle}
+                onClick={() => setShowPassword((v) => !v)}
+                aria-pressed={showPassword}
+                aria-label={
+                  showPassword
+                    ? t("adminUbetterPasswordHide")
+                    : t("adminUbetterPasswordShow")
+                }
+              >
+                {showPassword
+                  ? t("adminUbetterPasswordHide")
+                  : t("adminUbetterPasswordShow")}
+              </button>
+            </div>
           </label>
           <label className={styles.field}>
             <span>{t("adminUbetterBaseUrl")}</span>
@@ -326,7 +348,10 @@ export default function UbetterAccountsCrud({ t, token, onLogout }) {
               type="button"
               className={styles.logout}
               disabled={busy}
-              onClick={() => setDraft(null)}
+              onClick={() => {
+                setDraft(null);
+                setShowPassword(false);
+              }}
             >
               {t("adminCancel")}
             </button>

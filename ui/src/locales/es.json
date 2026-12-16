@@ -1623,5 +1623,7 @@
   "essPlants": "Plants",
   "plantMembersTitle": "Plant members",
   "plantMemberOk": "OK",
-  "plantMemberError": "Error"
+  "plantMemberError": "Error",
+  "adminUbetterPasswordShow": "Show",
+  "adminUbetterPasswordHide": "Hide"
 }
