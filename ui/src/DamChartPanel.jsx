@@ -25,6 +25,7 @@ import HuaweiTotalsPanel from "./HuaweiTotalsPanel";
 import UbetterTotalsPanel from "./UbetterTotalsPanel";
 import GridLabTotalsPanel from "./GridLabTotalsPanel";
 import DeyeTotalsPanel from "./DeyeTotalsPanel";
+import PlantTotalsPanel from "./PlantTotalsPanel";
 import { computeIdealArbitrageDay, sizePerfectBattery } from "./idealArbitrage";
 import { useKwhCalibration } from "./KwhCalibrationContext";
 import { useTheme } from "./useTheme";
@@ -4850,7 +4851,19 @@ export default function DamChartPanel({
           </details>
         ) : null}
 
-        {effectiveHuaweiStation ? (
+        {effectivePlantId ? (
+          <PlantTotalsPanel
+            plantId={effectivePlantId}
+            tradeDay={tradeDay}
+            apiUrl={apiUrl}
+            t={t}
+            getBcp47Locale={getBcp47Locale}
+            onTradeDayChange={(nextIso) =>
+              setTradeDay(clampTradeDayIsoForMarket(nextIso, damMarket))
+            }
+          />
+        ) : null}
+        {!effectivePlantId && effectiveHuaweiStation ? (
           <HuaweiTotalsPanel
             stationCode={effectiveHuaweiStation}
             tradeDay={tradeDay}
@@ -4859,7 +4872,7 @@ export default function DamChartPanel({
             getBcp47Locale={getBcp47Locale}
           />
         ) : null}
-        {effectiveGridlabDevice ? (
+        {!effectivePlantId && effectiveGridlabDevice ? (
           <GridLabTotalsPanel
             deviceId={effectiveGridlabDevice}
             apiUrl={apiUrl}
@@ -4867,7 +4880,7 @@ export default function DamChartPanel({
             getBcp47Locale={getBcp47Locale}
           />
         ) : null}
-        {effectiveUbetterDevice ? (
+        {!effectivePlantId && effectiveUbetterDevice ? (
           <UbetterTotalsPanel
             deviceSn={effectiveUbetterDevice}
             tradeDay={tradeDay}
@@ -4879,13 +4892,14 @@ export default function DamChartPanel({
             }
           />
         ) : null}
-        {(effectiveInverterSn &&
+        {!effectivePlantId &&
+        ((effectiveInverterSn &&
           !effectiveHuaweiStation &&
           !effectiveUbetterDevice &&
           !effectiveGridlabDevice &&
           !effectiveEvPortsAcdc) ||
-        effectiveGridlabDevice ||
-        effectiveEvPortsAcdc ? (
+          effectiveGridlabDevice ||
+          effectiveEvPortsAcdc) ? (
           <DeyeTotalsPanel
             tradeDay={tradeDay}
             inverterSn={

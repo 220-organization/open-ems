@@ -4,14 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import date
-from typing import Any, Optional
+from calendar import monthrange
+from datetime import date, datetime, timedelta
+from typing import Any, Literal, Optional
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.plant_store import get_plant, list_plants, member_to_dict
 
 logger = logging.getLogger(__name__)
+
+KYIV = ZoneInfo("Europe/Kyiv")
+SocHistoryPeriod = Literal["day", "month", "year"]
 
 
 def _float_or_none(value: Any) -> Optional[float]:
@@ -472,4 +477,311 @@ async def get_plant_soc_history_day(
         "hourlyLoadKwh": _sum_hour_lists(load_parts),
         "hourlyOffGrid": _or_hour_bools(off_parts),
         "members": member_meta,
+    }
+
+
+def _period_dates_kyiv(period: SocHistoryPeriod, anchor_day: date) -> list[date]:
+    today_kyiv = datetime.now(KYIV).date()
+    if period == "day":
+        return [anchor_day] if anchor_day <= today_kyiv else []
+    if period == "month":
+        cursor = anchor_day.replace(day=1)
+        last = monthrange(anchor_day.year, anchor_day.month)[1]
+        out: list[date] = []
+        while cursor.day <= last and cursor.month == anchor_day.month:
+            if cursor > today_kyiv:
+                break
+            out.append(cursor)
+            cursor += timedelta(days=1)
+        return out
+    cursor = date(anchor_day.year, 1, 1)
+    out = []
+    while cursor.year == anchor_day.year:
+        if cursor > today_kyiv:
+            break
+        out.append(cursor)
+        cursor += timedelta(days=1)
+    return out
+
+
+def _sum_from_hourly_arr(arr: list[Optional[float]]) -> tuple[Optional[float], bool]:
+    total = 0.0
+    has_any = False
+    for i in range(24):
+        raw = arr[i] if i < len(arr) else None
+        if raw is None:
+            continue
+        try:
+            num = float(raw)
+        except (TypeError, ValueError):
+            continue
+        if not num or num < 0:
+            num = 0.0
+        total += num
+        has_any = True
+    return (total if has_any else None), has_any
+
+
+def _sum_grid_import_kwh(
+    hourly_grid_w: list[Optional[float]],
+) -> tuple[Optional[float], bool]:
+    total = 0.0
+    has_any = False
+    for i in range(24):
+        raw = hourly_grid_w[i] if i < len(hourly_grid_w) else None
+        if raw is None:
+            continue
+        try:
+            w = float(raw)
+        except (TypeError, ValueError):
+            continue
+        if w > 0:
+            total += w / 1000.0
+            has_any = True
+    return (total if has_any else None), has_any
+
+
+def _accumulate_kwh(
+    acc: dict[str, Optional[float]],
+    part: Optional[dict[str, Any]],
+    fields: tuple[str, ...],
+) -> bool:
+    """Add finite field values from ``part`` into ``acc``. Returns True if any added."""
+    if not isinstance(part, dict):
+        return False
+    added = False
+    for field in fields:
+        v = _float_or_none(part.get(field))
+        if v is None:
+            continue
+        acc[field] = (acc[field] or 0.0) + float(v)
+        added = True
+    return added
+
+
+async def _member_deye_cloud_totals(
+    source_id: str,
+    period: SocHistoryPeriod,
+    anchor_iso: str,
+) -> tuple[Optional[dict[str, Any]], bool]:
+    try:
+        from app.deye_api import deye_configured, fetch_device_station_history_energy
+
+        if not deye_configured():
+            return None, False
+        body = await fetch_device_station_history_energy(source_id, period, anchor_iso)
+        return body if isinstance(body, dict) else None, False
+    except Exception:
+        logger.exception("Plant Deye cloud totals failed sn=%s", source_id)
+        return None, True
+
+
+async def _member_ubetter_cloud_totals(
+    source_id: str,
+    period: SocHistoryPeriod,
+    anchor_day: date,
+) -> tuple[Optional[dict[str, Any]], bool]:
+    try:
+        from app.ubetter_api import get_energy, pick_energy_cloud_totals, ubetter_configured
+
+        if not ubetter_configured():
+            return None, False
+        year = f"{anchor_day.year:04d}"
+        month = f"{anchor_day.month:02d}"
+        if period == "day":
+            energy_body = await get_energy(source_id, year=year, month=month)
+        elif period == "month":
+            energy_body = await get_energy(source_id, year=year)
+        else:
+            energy_body = await get_energy(source_id)
+        if not energy_body.get("ok"):
+            return None, True
+        picked = pick_energy_cloud_totals(
+            energy_body.get("items"),
+            period=period,
+            anchor_day=anchor_day,
+        )
+        return picked, False
+    except Exception:
+        logger.exception("Plant Ubetter cloud totals failed sn=%s", source_id)
+        return None, True
+
+
+async def _member_huawei_cloud_totals(
+    db: AsyncSession,
+    source_id: str,
+    period: SocHistoryPeriod,
+    anchor_iso: str,
+) -> tuple[Optional[dict[str, Any]], bool]:
+    try:
+        from app.huawei_api import huawei_configured
+        from app.huawei_station_energy_service import get_or_refresh_totals
+
+        if not huawei_configured():
+            return None, False
+        body = await get_or_refresh_totals(db, source_id, period, anchor_iso)
+        if not isinstance(body, dict) or not body.get("ok"):
+            return None, True
+        cloud = body.get("huaweiCloud")
+        if isinstance(cloud, dict):
+            return cloud, bool(body.get("huaweiCloudError"))
+        # Some responses put kWh on the root.
+        return {
+            "consumptionKwh": body.get("consumptionKwh"),
+            "generationKwh": body.get("generationKwh"),
+            "importKwh": body.get("importKwh"),
+        }, bool(body.get("huaweiCloudError"))
+    except Exception:
+        logger.exception("Plant Huawei cloud totals failed station=%s", source_id)
+        return None, True
+
+
+async def get_plant_soc_history_totals(
+    db: AsyncSession,
+    plant_id: int,
+    period: SocHistoryPeriod,
+    anchor_day: date,
+) -> dict[str, Any]:
+    """Sum plant member Open EMS samples + vendor cloud API totals for the period."""
+    plant = await get_plant(db, plant_id, include_members=True)
+    if plant is None or not plant.enabled:
+        return {
+            "ok": False,
+            "reason": "not_found",
+            "plantId": plant_id,
+            "period": period,
+            "date": anchor_day.isoformat(),
+            "consumptionKwh": None,
+            "generationKwh": None,
+            "importKwh": None,
+            "daysRequested": 0,
+            "daysWithData": 0,
+        }
+
+    period_days = _period_dates_kyiv(period, anchor_day)
+    sum_cons = 0.0
+    sum_gen = 0.0
+    sum_import = 0.0
+    any_cons = False
+    any_gen = False
+    any_import = False
+    days_with_data = 0
+
+    for day in period_days:
+        hist = await get_plant_soc_history_day(db, plant_id, day)
+        if not hist.get("ok"):
+            continue
+        day_has_data = False
+        cons, has_cons = _sum_from_hourly_arr(hist.get("hourlyLoadKwh") or [])
+        if has_cons and cons is not None:
+            sum_cons += cons
+            any_cons = True
+            day_has_data = True
+        gen, has_gen = _sum_from_hourly_arr(hist.get("hourlyPvKwh") or [])
+        if has_gen and gen is not None:
+            sum_gen += gen
+            any_gen = True
+            day_has_data = True
+        imp, has_imp = _sum_grid_import_kwh(hist.get("hourlyGridPowerW") or [])
+        if has_imp and imp is not None:
+            sum_import += imp
+            any_import = True
+            day_has_data = True
+        if day_has_data:
+            days_with_data += 1
+
+    members = list(plant.members or [])
+    anchor_iso = anchor_day.isoformat()
+    deye_acc: dict[str, Optional[float]] = {
+        "consumptionKwh": None,
+        "generationKwh": None,
+        "importKwh": None,
+    }
+    ubetter_acc: dict[str, Optional[float]] = {
+        "chargeKwh": None,
+        "dischargeKwh": None,
+    }
+    huawei_acc: dict[str, Optional[float]] = {
+        "consumptionKwh": None,
+        "generationKwh": None,
+        "importKwh": None,
+    }
+    deye_cloud_error = False
+    ubetter_cloud_error = False
+    huawei_cloud_error = False
+    has_deye = False
+    has_ubetter = False
+    has_huawei = False
+
+    cloud_tasks = []
+    for m in members:
+        provider = (m.provider or "").strip().lower()
+        source_id = (m.source_id or "").strip()
+        if not source_id:
+            continue
+        if provider == "deye":
+            has_deye = True
+            cloud_tasks.append(("deye", _member_deye_cloud_totals(source_id, period, anchor_iso)))
+        elif provider == "ubetter":
+            has_ubetter = True
+            cloud_tasks.append(
+                ("ubetter", _member_ubetter_cloud_totals(source_id, period, anchor_day))
+            )
+        elif provider == "huawei":
+            has_huawei = True
+            cloud_tasks.append(
+                ("huawei", _member_huawei_cloud_totals(db, source_id, period, anchor_iso))
+            )
+
+    if cloud_tasks:
+        results = await asyncio.gather(*(task for _, task in cloud_tasks))
+        for (provider, _), (part, err) in zip(cloud_tasks, results):
+            if provider == "deye":
+                if err:
+                    deye_cloud_error = True
+                _accumulate_kwh(
+                    deye_acc,
+                    part,
+                    ("consumptionKwh", "generationKwh", "importKwh"),
+                )
+            elif provider == "ubetter":
+                if err:
+                    ubetter_cloud_error = True
+                _accumulate_kwh(ubetter_acc, part, ("chargeKwh", "dischargeKwh"))
+            elif provider == "huawei":
+                if err:
+                    huawei_cloud_error = True
+                _accumulate_kwh(
+                    huawei_acc,
+                    part,
+                    ("consumptionKwh", "generationKwh", "importKwh"),
+                )
+
+    def _nonzero_or_none(acc: dict[str, Optional[float]]) -> Optional[dict[str, Optional[float]]]:
+        if all(v is None for v in acc.values()):
+            return None
+        return dict(acc)
+
+    return {
+        "ok": True,
+        "configured": True,
+        "plantId": int(plant.id),
+        "name": plant.name,
+        "period": period,
+        "date": anchor_iso,
+        "consumptionKwh": sum_cons if any_cons else None,
+        "generationKwh": sum_gen if any_gen else None,
+        "importKwh": sum_import if any_import else None,
+        "daysRequested": len(period_days),
+        "daysWithData": days_with_data,
+        "memberCount": len(members),
+        "hasDeyeMembers": has_deye,
+        "hasUbetterMembers": has_ubetter,
+        "hasHuaweiMembers": has_huawei,
+        "deyeCloud": _nonzero_or_none(deye_acc) if has_deye else None,
+        "deyeCloudError": deye_cloud_error if has_deye else False,
+        "ubetterCloud": _nonzero_or_none(ubetter_acc) if has_ubetter else None,
+        "ubetterCloudError": ubetter_cloud_error if has_ubetter else False,
+        "huaweiCloud": _nonzero_or_none(huawei_acc) if has_huawei else None,
+        "huaweiCloudError": huawei_cloud_error if has_huawei else False,
     }

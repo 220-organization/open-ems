@@ -1430,6 +1430,7 @@
   "adminPlantCapacityPlaceholder": "kWh",
   "adminPlantDeleteConfirm": "Delete plant “{{name}}”?",
   "essPlants": "Plants",
+  "plantTotalsTitle": "Plant Energy",
   "plantMembersTitle": "Plant members",
   "plantMemberOk": "OK",
   "plantMemberError": "Error",
