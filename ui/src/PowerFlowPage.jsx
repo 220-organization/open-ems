@@ -5076,18 +5076,134 @@ export default function PowerFlowPage({
   ]);
 
   useEffect(() => {
-    const ubetterEvents = Boolean(selUbetterSn);
-    const deyeEvents = Boolean(selInverterSn) && !ubetterEvents;
-    const ready = ubetterEvents
-      ? ubetterRows.configured && !ubetterRows.error && !ubetterRows.authFailed
-      : deyeEvents && inverterRows.configured && !inverterRows.error;
+    const plantEventSources = [];
+    if (selPlantId) {
+      for (const sn of plantDeyeSns) {
+        plantEventSources.push({
+          provider: "deye",
+          sourceId: sn,
+          label:
+            plantSelectedMembers.find(
+              (m) =>
+                String(m.provider || "").toLowerCase() === "deye" &&
+                String(m.sourceId || "").trim() === sn,
+            )?.label || sn,
+        });
+      }
+      for (const sn of plantUbetterSns) {
+        plantEventSources.push({
+          provider: "ubetter",
+          sourceId: sn,
+          label:
+            plantSelectedMembers.find(
+              (m) =>
+                String(m.provider || "").toLowerCase() === "ubetter" &&
+                String(m.sourceId || "").trim() === sn,
+            )?.label || sn,
+        });
+      }
+    }
+    const plantEvents = plantEventSources.length > 0;
+    const ubetterEvents = Boolean(selUbetterSn) && !plantEvents;
+    const deyeEvents = Boolean(selInverterSn) && !ubetterEvents && !plantEvents;
+    const ready = plantEvents
+      ? true
+      : ubetterEvents
+        ? ubetterRows.configured &&
+          !ubetterRows.error &&
+          !ubetterRows.authFailed
+        : deyeEvents && inverterRows.configured && !inverterRows.error;
     if (!ready) {
       setDeyeAlerts({ loading: false, items: [], error: false });
       return undefined;
     }
     let cancelled = false;
+    const tagItems = (items, source) =>
+      (Array.isArray(items) ? items : []).map((item, index) => ({
+        ...item,
+        memberProvider: source.provider,
+        memberSourceId: source.sourceId,
+        memberLabel: source.label,
+        id:
+          item.id ||
+          `${source.provider}:${source.sourceId}:${item.name || "evt"}:${item.startTime || index}`,
+      }));
     const loadAlerts = async () => {
       try {
+        if (plantEvents) {
+          const results = await Promise.all(
+            plantEventSources.map(async (source) => {
+              const path =
+                source.provider === "ubetter"
+                  ? "/api/ubetter/events"
+                  : "/api/deye/alerts";
+              const q =
+                source.provider === "ubetter"
+                  ? new URLSearchParams({
+                      sn: source.sourceId,
+                      hours: "168",
+                    })
+                  : new URLSearchParams({
+                      deviceSn: source.sourceId,
+                      hours: "168",
+                    });
+              try {
+                const r = await fetch(`${apiUrl(path)}?${q}`, {
+                  cache: "no-store",
+                });
+                const data = await r.json().catch(() => ({}));
+                if (!r.ok || data?.ok === false) {
+                  return {
+                    ok: false,
+                    items: [
+                      {
+                        kind: "alarm",
+                        active: true,
+                        name: "member-events-error",
+                        title: `${source.label}: ${t("inverterEventsError")}`,
+                        startTime: Math.floor(Date.now() / 1000),
+                        memberProvider: source.provider,
+                        memberSourceId: source.sourceId,
+                        memberLabel: source.label,
+                        id: `err:${source.provider}:${source.sourceId}`,
+                      },
+                    ],
+                  };
+                }
+                return { ok: true, items: tagItems(data.items, source) };
+              } catch {
+                return {
+                  ok: false,
+                  items: [
+                    {
+                      kind: "alarm",
+                      active: true,
+                      name: "member-events-error",
+                      title: `${source.label}: ${t("inverterEventsError")}`,
+                      startTime: Math.floor(Date.now() / 1000),
+                      memberProvider: source.provider,
+                      memberSourceId: source.sourceId,
+                      memberLabel: source.label,
+                      id: `err:${source.provider}:${source.sourceId}`,
+                    },
+                  ],
+                };
+              }
+            }),
+          );
+          if (cancelled) return;
+          const merged = results.flatMap((row) => row.items || []);
+          merged.sort(
+            (a, b) => Number(b.startTime || 0) - Number(a.startTime || 0),
+          );
+          const anyOk = results.some((row) => row.ok);
+          setDeyeAlerts({
+            loading: false,
+            items: merged,
+            error: !anyOk && merged.length === 0,
+          });
+          return;
+        }
         const q = ubetterEvents
           ? new URLSearchParams({ sn: selUbetterSn, hours: "168" })
           : new URLSearchParams({ deviceSn: selInverterSn, hours: "168" });
@@ -5121,12 +5237,17 @@ export default function PowerFlowPage({
   }, [
     selInverterSn,
     selUbetterSn,
+    selPlantId,
+    plantDeyeSns,
+    plantUbetterSns,
+    plantSelectedMembers,
     inverterRows.configured,
     inverterRows.error,
     ubetterRows.configured,
     ubetterRows.error,
     ubetterRows.authFailed,
     ubetterEventsReload,
+    t,
   ]);
 
   useLayoutEffect(() => {
@@ -10750,7 +10871,10 @@ export default function PowerFlowPage({
                     </>
                   )
                 ) : null}
-                {(selInverterSn || selUbetterSn) &&
+                {(selInverterSn ||
+                  selUbetterSn ||
+                  (selPlantId &&
+                    (plantDeyeSns.length > 0 || plantUbetterSns.length > 0))) &&
                 !selHuaweiStationCode &&
                 !selGridlabDeviceId &&
                 !selEvPortsAggregate ? (
@@ -10774,7 +10898,7 @@ export default function PowerFlowPage({
                         </p>
                       ) : (
                         <ul className="pf-inverter-events__list">
-                          {deyeAlerts.items.slice(0, 12).map((item) => {
+                          {deyeAlerts.items.slice(0, 24).map((item) => {
                             const start = Number(item.startTime);
                             const when =
                               Number.isFinite(start) && start > 0
@@ -10785,14 +10909,28 @@ export default function PowerFlowPage({
                                     minute: "2-digit",
                                   })
                                 : "";
-                            const title = item.title || item.name;
-                            const meta = `${when}${when ? " · " : ""}${
+                            const memberTag = String(
+                              item.memberLabel || item.memberSourceId || "",
+                            ).trim();
+                            const baseTitle = item.title || item.name;
+                            const title = memberTag
+                              ? `${memberTag} · ${baseTitle}`
+                              : baseTitle;
+                            const kindLabel =
                               item.kind === "command"
                                 ? t("inverterEventSent")
                                 : item.active
                                   ? t("inverterEventActive")
-                                  : t("inverterEventCleared")
-                            }`;
+                                  : t("inverterEventCleared");
+                            const providerTag =
+                              item.memberProvider === "ubetter"
+                                ? t("essUbetter")
+                                : item.memberProvider === "deye"
+                                  ? t("essDeyeCloud")
+                                  : "";
+                            const meta = [when, providerTag, kindLabel]
+                              .filter(Boolean)
+                              .join(" · ");
                             if (item.kind === "command") {
                               return (
                                 <li

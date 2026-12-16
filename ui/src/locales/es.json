@@ -521,7 +521,7 @@
   "roiUnderDevelopment": "Próximamente",
   "roiStackAria": "Fuentes ROI: carga kWh · DAM (Kyiv) · PV referencia · otros — marcadores.",
   "roiSetupTitle": "Estadísticas ROI",
-  "inverterEventsTitle": "Eventos del inversor",
+  "inverterEventsTitle": "Logs",
   "inverterEventsLive": "en vivo",
   "inverterEventsEmpty": "No hay eventos en los últimos 7 días.",
   "inverterEventsError": "No se pudieron cargar los eventos del inversor.",
