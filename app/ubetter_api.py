@@ -3,6 +3,7 @@
 Supports parallel tenants:
   - default (cabinettest) via UBETTER_PASSWORD
   - dedicated 220km via UBETTER_220KM_PASSWORD
+  - index via UBETTER_INDEX_PASSWORD
 """
 
 from __future__ import annotations
@@ -78,10 +79,8 @@ class UbetterAccountConfig:
         return bool(self.password and self.username and self.tenant_username and self.base_url)
 
 
-def configured_ubetter_accounts() -> list[UbetterAccountConfig]:
-    """Return enabled accounts that have a password (order: default, then 220km)."""
-    if not settings.UBETTER_ENABLED:
-        return []
+def _env_ubetter_accounts() -> list[UbetterAccountConfig]:
+    """Tenants from process env (fallback when no DB row with the same key)."""
     base = settings.UBETTER_BASE_URL.rstrip("/")
     out: list[UbetterAccountConfig] = []
     default = UbetterAccountConfig(
@@ -102,6 +101,55 @@ def configured_ubetter_accounts() -> list[UbetterAccountConfig]:
     )
     if km.configured:
         out.append(km)
+    index = UbetterAccountConfig(
+        key="index",
+        username=settings.UBETTER_INDEX_USERNAME,
+        password=settings.UBETTER_INDEX_PASSWORD,
+        tenant_username=settings.UBETTER_INDEX_TENANT_USERNAME,
+        base_url=base,
+    )
+    if index.configured:
+        out.append(index)
+    return out
+
+
+def _db_ubetter_accounts() -> list[UbetterAccountConfig]:
+    """Enabled tenants from the in-memory DB snapshot (admin-managed)."""
+    try:
+        from app.ubetter_account_store import get_ubetter_account_snapshot
+    except Exception:
+        return []
+    out: list[UbetterAccountConfig] = []
+    for snap in get_ubetter_account_snapshot():
+        if not snap.enabled:
+            continue
+        cfg = UbetterAccountConfig(
+            key=snap.key,
+            username=snap.username,
+            password=snap.password,
+            tenant_username=snap.tenant_username,
+            base_url=snap.base_url or settings.UBETTER_BASE_URL.rstrip("/"),
+        )
+        if cfg.configured:
+            out.append(cfg)
+    return out
+
+
+def configured_ubetter_accounts() -> list[UbetterAccountConfig]:
+    """Return enabled accounts that have a password.
+
+    Order: DB rows first (admin), then env tenants whose keys are not already in DB.
+    """
+    if not settings.UBETTER_ENABLED:
+        return []
+    db_accounts = _db_ubetter_accounts()
+    seen = {a.key for a in db_accounts}
+    out = list(db_accounts)
+    for env_account in _env_ubetter_accounts():
+        if env_account.key in seen:
+            continue
+        out.append(env_account)
+        seen.add(env_account.key)
     return out
 
 
@@ -109,13 +157,36 @@ def ubetter_missing_env_names() -> list[str]:
     if configured_ubetter_accounts():
         return []
     missing: list[str] = []
-    if not settings.UBETTER_PASSWORD and not settings.UBETTER_220KM_PASSWORD:
-        missing.append("UBETTER_PASSWORD or UBETTER_220KM_PASSWORD")
+    if (
+        not settings.UBETTER_PASSWORD
+        and not settings.UBETTER_220KM_PASSWORD
+        and not settings.UBETTER_INDEX_PASSWORD
+    ):
+        missing.append(
+            "UBETTER_PASSWORD or UBETTER_220KM_PASSWORD or UBETTER_INDEX_PASSWORD "
+            "(or add a tenant in /admin → Integrations)"
+        )
     return missing
 
 
 def ubetter_configured() -> bool:
     return bool(configured_ubetter_accounts())
+
+
+def invalidate_ubetter_runtime_cache(*, account_key: Optional[str] = None) -> None:
+    """Drop auth sessions and device-list cache after admin credential changes."""
+    global _device_list_cache, _power_flow_cache, _sn_account, _sessions
+    if account_key:
+        _sessions.pop(account_key, None)
+        for sn, key in list(_sn_account.items()):
+            if key == account_key:
+                _sn_account.pop(sn, None)
+                _power_flow_cache.pop(sn, None)
+    else:
+        _sessions.clear()
+        _sn_account.clear()
+        _power_flow_cache.clear()
+    _device_list_cache.clear()
 
 
 def _float_or_none(value: Any) -> Optional[float]:

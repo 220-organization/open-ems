@@ -15,6 +15,7 @@ from app.db import get_db
 from app.models import Note
 from app.routers import (
     admin_calendar,
+    admin_integrations,
     askoe,
     b2b_proxy,
     bess_order,
@@ -28,6 +29,7 @@ from app.routers import (
     huawei_proxy,
     marketplace,
     nbu_fx,
+    plants,
     power_flow_totals,
     rdn_consultation,
     sales_buy_request,
@@ -77,6 +79,12 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Open EMS starting — B2B upstream: %s", settings.B2B_API_BASE_URL)
+    try:
+        from app.ubetter_account_store import refresh_ubetter_account_snapshot
+
+        await refresh_ubetter_account_snapshot()
+    except Exception:
+        logger.exception("Ubetter account snapshot: initial load failed")
     if deye_configured():
         logger.info("Deye API: configured (base: %s)", settings.DEYE_API_BASE_URL)
     else:
@@ -119,7 +127,7 @@ async def lifespan(app: FastAPI):
         um = ubetter_missing_env_names()
         logger.warning(
             "Ubetter EMS Open API: not configured — set env: %s",
-            ", ".join(um) if um else "UBETTER_PASSWORD or UBETTER_220KM_PASSWORD",
+            ", ".join(um) if um else "UBETTER_PASSWORD or UBETTER_220KM_PASSWORD or UBETTER_INDEX_PASSWORD",
         )
 
     if not settings.GRIDLAB_ENABLED:
@@ -469,6 +477,8 @@ app.include_router(nbu_fx.router)
 app.include_router(server_metrics.router)
 app.include_router(power_flow_totals.router)
 app.include_router(admin_calendar.router)
+app.include_router(admin_integrations.router)
+app.include_router(plants.router)
 app.include_router(rdn_consultation.router)
 app.include_router(bess_order.router)
 app.include_router(home_chargers.router)

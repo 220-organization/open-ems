@@ -67,6 +67,7 @@ import {
   ESS_PREFIX_HUAWEI,
   ESS_PREFIX_UBETTER,
   ESS_PREFIX_GRIDLAB,
+  ESS_PREFIX_PLANT,
   evPortsAcdcFromProvider,
   ESS_SELECTION_STORAGE_KEY,
   normalizeEssSelectionValue,
@@ -2578,6 +2579,11 @@ export default function PowerFlowPage({
     error: false,
     authFailed: false,
   });
+  const [plantRows, setPlantRows] = useState({
+    loading: true,
+    items: [],
+    error: false,
+  });
   const [chargingPorts, setChargingPorts] = useState({
     loading: true,
     ok: true,
@@ -3060,6 +3066,30 @@ export default function PowerFlowPage({
     return () => clearInterval(id);
   }, [loadUbetterDevices]);
 
+  const loadPlants = useCallback(async () => {
+    try {
+      const r = await fetch(apiUrl("/api/plants"), { cache: "no-store" });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        setPlantRows({ loading: false, items: [], error: true });
+      } else {
+        setPlantRows({
+          loading: false,
+          items: Array.isArray(data.items) ? data.items : [],
+          error: false,
+        });
+      }
+    } catch {
+      setPlantRows({ loading: false, items: [], error: true });
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadPlants();
+    const id = setInterval(() => void loadPlants(), 60_000);
+    return () => clearInterval(id);
+  }, [loadPlants]);
+
   const loadGridlabDevices = useCallback(async () => {
     try {
       const r = await fetch(apiUrl("/api/gridlab/devices"), {
@@ -3186,7 +3216,8 @@ export default function PowerFlowPage({
       inverterRows.loading ||
       huaweiRows.loading ||
       ubetterRows.loading ||
-      gridlabRows.loading
+      gridlabRows.loading ||
+      plantRows.loading
     )
       return;
     let want = "";
@@ -3235,6 +3266,12 @@ export default function PowerFlowPage({
       ) {
         setInverterValue(want);
       }
+    } else if (parsed.provider === "plant" && !plantRows.error) {
+      if (
+        plantRows.items.some((r) => String(r.id) === String(parsed.id).trim())
+      ) {
+        setInverterValue(want);
+      }
     } else if (
       parsed.provider === "dc-ev" &&
       String(parsed.id || "").toLowerCase() === "bb"
@@ -3264,6 +3301,7 @@ export default function PowerFlowPage({
     huaweiRows,
     ubetterRows,
     gridlabRows,
+    plantRows,
     deyeCombinedItems,
     deyeSnToRepresentative,
     gridlabListUnlocked,
@@ -3296,17 +3334,23 @@ export default function PowerFlowPage({
   const selUbetterSn = essSel.provider === "ubetter" ? essSel.id.trim() : "";
   const selGridlabDeviceId =
     essSel.provider === "gridlab" ? essSel.id.trim() : "";
+  const selPlantId = essSel.provider === "plant" ? essSel.id.trim() : "";
   const selEmulator = essSel.provider === "emulator";
   const selEvPortsAcdc = evPortsAcdcFromProvider(essSel.provider, essSel.id);
   const selEvPortsAggregate = selEvPortsAcdc != null;
   const readOnlyEssSelected = Boolean(
-    selHuaweiStationCode || selUbetterSn || selGridlabDeviceId || selEmulator,
+    selHuaweiStationCode ||
+    selUbetterSn ||
+    selGridlabDeviceId ||
+    selPlantId ||
+    selEmulator,
   );
   const essAnySelected = Boolean(
     selInverterSn ||
     selHuaweiStationCode ||
     selUbetterSn ||
     selGridlabDeviceId ||
+    selPlantId ||
     selEvPortsAggregate ||
     selEmulator,
   );
@@ -3698,6 +3742,8 @@ export default function PowerFlowPage({
   const [huaweiLiveLoading, setHuaweiLiveLoading] = useState(false);
   const [ubetterLive, setUbetterLive] = useState(null);
   const [ubetterLiveLoading, setUbetterLiveLoading] = useState(false);
+  const [plantLive, setPlantLive] = useState(null);
+  const [plantLiveLoading, setPlantLiveLoading] = useState(false);
   const [gridlabLive, setGridlabLive] = useState(null);
   const [gridlabLiveLoading, setGridlabLiveLoading] = useState(false);
   /** Today/tomorrow insolation % + today cloud icon hint (coordinates never exposed to browser). */
@@ -5303,6 +5349,76 @@ export default function PowerFlowPage({
   ]);
 
   useEffect(() => {
+    if (!selPlantId) {
+      setPlantLive(null);
+      setPlantLiveLoading(false);
+      return undefined;
+    }
+    let cancelled = false;
+    const loadPlant = async () => {
+      setPlantLiveLoading(true);
+      try {
+        const r = await fetch(
+          apiUrl(`/api/plants/${encodeURIComponent(selPlantId)}/power-flow`),
+          { cache: "no-store" },
+        );
+        const data = await r.json().catch(() => ({}));
+        if (cancelled) return;
+        if (r.ok && data.ok) {
+          const pvW = data.pvPowerW;
+          const gridW = data.gridPowerW;
+          const loadW = data.loadPowerW;
+          const batW = data.batteryPowerW;
+          const soc = data.socPercent;
+          setPlantLive({
+            ok: true,
+            name: data.name || "",
+            pvPowerW:
+              pvW != null && Number.isFinite(Number(pvW))
+                ? Math.max(0, Number(pvW))
+                : null,
+            gridPowerW:
+              gridW != null && Number.isFinite(Number(gridW))
+                ? Number(gridW)
+                : null,
+            loadPowerW:
+              loadW != null && Number.isFinite(Number(loadW))
+                ? Math.max(0, Number(loadW))
+                : null,
+            batteryPowerW:
+              batW != null && Number.isFinite(Number(batW))
+                ? Number(batW)
+                : null,
+            socPercent:
+              soc != null && Number.isFinite(Number(soc)) ? Number(soc) : null,
+            members: Array.isArray(data.members) ? data.members : [],
+          });
+        } else {
+          setPlantLive(null);
+        }
+      } catch {
+        /* keep last value on transient errors */
+      } finally {
+        if (!cancelled) setPlantLiveLoading(false);
+      }
+    };
+    void loadPlant();
+    const id = setInterval(() => void loadPlant(), UBETTER_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [selPlantId]);
+
+  useLayoutEffect(() => {
+    if (selPlantId) setPlantLiveLoading(true);
+  }, [selPlantId]);
+
+  useLayoutEffect(() => {
+    setPlantLive(null);
+  }, [selPlantId]);
+
+  useEffect(() => {
     if (
       !selGridlabDeviceId ||
       !gridlabRows.configured ||
@@ -5914,21 +6030,31 @@ export default function PowerFlowPage({
     Boolean(selUbetterSn) &&
     ubetterLive?.pvPowerW != null &&
     Number.isFinite(ubetterLive.pvPowerW);
+  const useLivePvPlant =
+    Boolean(selPlantId) &&
+    plantLive?.pvPowerW != null &&
+    Number.isFinite(plantLive.pvPowerW);
   const useLivePvGridlab =
     Boolean(selGridlabDeviceId) &&
     gridlabLive?.pvPowerW != null &&
     Number.isFinite(gridlabLive.pvPowerW);
   const useLivePv =
-    useLivePvDeye || useLivePvHuawei || useLivePvUbetter || useLivePvGridlab;
+    useLivePvDeye ||
+    useLivePvHuawei ||
+    useLivePvUbetter ||
+    useLivePvPlant ||
+    useLivePvGridlab;
   const rawPvW = useLivePvDeye
     ? Math.max(0, deyeLive.pvPowerW)
     : useLivePvHuawei
       ? Math.max(0, huaweiLive.pvPowerW)
       : useLivePvUbetter
         ? Math.max(0, ubetterLive.pvPowerW)
-        : useLivePvGridlab
-          ? Math.max(0, gridlabLive.pvPowerW)
-          : null;
+        : useLivePvPlant
+          ? Math.max(0, plantLive.pvPowerW)
+          : useLivePvGridlab
+            ? Math.max(0, gridlabLive.pvPowerW)
+            : null;
   const rawDisplaySolarW = essAnySelected
     ? useLivePv
       ? rawPvW
@@ -5954,6 +6080,10 @@ export default function PowerFlowPage({
     Boolean(selUbetterSn) &&
     ubetterLive?.gridPowerW != null &&
     Number.isFinite(ubetterLive.gridPowerW);
+  const useLiveGridPlant =
+    Boolean(selPlantId) &&
+    plantLive?.gridPowerW != null &&
+    Number.isFinite(plantLive.gridPowerW);
   const useLiveGridGridlab =
     Boolean(selGridlabDeviceId) &&
     gridlabLive?.gridPowerW != null &&
@@ -5962,13 +6092,15 @@ export default function PowerFlowPage({
   const effectiveGridW = essAnySelected
     ? useLiveGridGridlab
       ? gridlabLive.gridPowerW
-      : useLiveGridUbetter
-        ? ubetterLive.gridPowerW
-        : useLiveGridHuawei
-          ? huaweiLive.gridPowerW
-          : useLiveGridDeye
-            ? deyeLive.gridPowerW
-            : null
+      : useLiveGridPlant
+        ? plantLive.gridPowerW
+        : useLiveGridUbetter
+          ? ubetterLive.gridPowerW
+          : useLiveGridHuawei
+            ? huaweiLive.gridPowerW
+            : useLiveGridDeye
+              ? deyeLive.gridPowerW
+              : null
     : gridW;
   const useLiveEssDeye =
     Boolean(selInverterSn) &&
@@ -5978,6 +6110,10 @@ export default function PowerFlowPage({
     Boolean(selUbetterSn) &&
     ubetterLive?.batteryPowerW != null &&
     Number.isFinite(ubetterLive.batteryPowerW);
+  const useLiveEssPlant =
+    Boolean(selPlantId) &&
+    plantLive?.batteryPowerW != null &&
+    Number.isFinite(plantLive.batteryPowerW);
   const useLiveEssGridlab =
     Boolean(selGridlabDeviceId) &&
     gridlabLive?.batteryPowerW != null &&
@@ -5985,11 +6121,13 @@ export default function PowerFlowPage({
   const displayEssW = essAnySelected
     ? useLiveEssGridlab
       ? gridlabLive.batteryPowerW
-      : useLiveEssUbetter
-        ? ubetterLive.batteryPowerW
-        : useLiveEssDeye
-          ? deyeLive.batteryPowerW
-          : null
+      : useLiveEssPlant
+        ? plantLive.batteryPowerW
+        : useLiveEssUbetter
+          ? ubetterLive.batteryPowerW
+          : useLiveEssDeye
+            ? deyeLive.batteryPowerW
+            : null
     : fleetBatteryTelemetryActive
       ? fleetBatteryW
       : essW;
@@ -6002,19 +6140,23 @@ export default function PowerFlowPage({
         gridlabLive?.loadPowerW != null &&
         Number.isFinite(gridlabLive.loadPowerW)
       ? Math.max(0, gridlabLive.loadPowerW)
-      : Boolean(selUbetterSn) &&
-          ubetterLive?.loadPowerW != null &&
-          Number.isFinite(ubetterLive.loadPowerW)
-        ? Math.max(0, ubetterLive.loadPowerW)
-        : Boolean(selHuaweiStationCode) &&
-            huaweiLive?.loadPowerW != null &&
-            Number.isFinite(huaweiLive.loadPowerW)
-          ? Math.max(0, huaweiLive.loadPowerW)
-          : Boolean(selInverterSn) &&
-              deyeLive?.loadPowerW != null &&
-              Number.isFinite(deyeLive.loadPowerW)
-            ? Math.max(0, deyeLive.loadPowerW)
-            : null;
+      : Boolean(selPlantId) &&
+          plantLive?.loadPowerW != null &&
+          Number.isFinite(plantLive.loadPowerW)
+        ? Math.max(0, plantLive.loadPowerW)
+        : Boolean(selUbetterSn) &&
+            ubetterLive?.loadPowerW != null &&
+            Number.isFinite(ubetterLive.loadPowerW)
+          ? Math.max(0, ubetterLive.loadPowerW)
+          : Boolean(selHuaweiStationCode) &&
+              huaweiLive?.loadPowerW != null &&
+              Number.isFinite(huaweiLive.loadPowerW)
+            ? Math.max(0, huaweiLive.loadPowerW)
+            : Boolean(selInverterSn) &&
+                deyeLive?.loadPowerW != null &&
+                Number.isFinite(deyeLive.loadPowerW)
+              ? Math.max(0, deyeLive.loadPowerW)
+              : null;
   const useSpecialGridBalance =
     usesDeyeFlowBalance(selInverterSn) &&
     displaySolarW != null &&
@@ -6216,6 +6358,11 @@ export default function PowerFlowPage({
   const evBusy = fleetDeyePollBusy;
 
   const essSocPercent = useMemo(() => {
+    const plantId = selPlantId.trim();
+    if (plantId) {
+      const v = plantLive?.socPercent;
+      return v != null && Number.isFinite(Number(v)) ? Number(v) : undefined;
+    }
     const glId = selGridlabDeviceId.trim();
     if (glId) {
       const v = gridlabLive?.socPercent;
@@ -6239,8 +6386,10 @@ export default function PowerFlowPage({
     selInverterSn,
     selUbetterSn,
     selGridlabDeviceId,
+    selPlantId,
     ubetterLive?.socPercent,
     gridlabLive?.socPercent,
+    plantLive?.socPercent,
     deyeCombinedItems,
     socBySn,
   ]);
@@ -6250,6 +6399,7 @@ export default function PowerFlowPage({
       essSocPercent == null &&
       (socListLoading || deyeLiveLoading)) ||
     (selUbetterSn.trim() && essSocPercent == null && ubetterLiveLoading) ||
+    (selPlantId.trim() && essSocPercent == null && plantLiveLoading) ||
     (selGridlabDeviceId.trim() && essSocPercent == null && gridlabLiveLoading),
   );
 
@@ -7687,8 +7837,13 @@ export default function PowerFlowPage({
     !gridlabRows.loading &&
     !gridlabRows.error &&
     !gridlabRows.authFailed;
+  const plantListReady = !plantRows.loading && !plantRows.error;
   const inverterListReady =
-    deyeListReady || huaweiListReady || ubetterListReady || gridlabListReady;
+    deyeListReady ||
+    huaweiListReady ||
+    ubetterListReady ||
+    gridlabListReady ||
+    (plantListReady && plantRows.items.length > 0);
 
   useEffect(() => {
     setLandingTotals(null);
@@ -7697,6 +7852,7 @@ export default function PowerFlowPage({
     selHuaweiStationCode,
     selUbetterSn,
     selGridlabDeviceId,
+    selPlantId,
     selEvPortsAcdc,
   ]);
 
@@ -7900,6 +8056,23 @@ export default function PowerFlowPage({
       label: null,
       items: [menuItem(`${ESS_PREFIX_EMULATOR}askoe`, t("essEmulator"))],
     });
+    if (plantListReady && plantRows.items.length > 0) {
+      const plantItems = [...plantRows.items].sort((a, b) =>
+        compareSourceLabels(a.name || "", b.name || ""),
+      );
+      inverterMenuGroups.push({
+        key: "plants",
+        label: t("essPlants"),
+        items: plantItems.map((row) =>
+          menuItem(
+            `${ESS_PREFIX_PLANT}${row.id}`,
+            `${row.name || `Plant ${row.id}`}${
+              row.memberCount != null ? ` · ${row.memberCount}` : ""
+            }`,
+          ),
+        ),
+      });
+    }
     if (
       gridlabRows.configured &&
       !gridlabRows.loading &&
@@ -9753,9 +9926,58 @@ export default function PowerFlowPage({
                     </div>
                   ) : (
                     <>
-                      {selHuaweiStationCode ||
-                      selEvPortsAggregate ||
-                      selGridlabDeviceId ? null : selUbetterSn &&
+                      {selPlantId && plantListReady ? (
+                        <div className="pf-header-discharge-row">
+                          <div className="pf-discharge-toolbar pf-discharge-toolbar--combined">
+                            <div className="pf-deye-command-stack">
+                              <p className="pf-deye-command-hint">
+                                {t("plantMembersTitle")}
+                                {plantLiveLoading ? " …" : ""}
+                              </p>
+                              <ul className="pf-plant-members">
+                                {(plantLive?.members || []).map((m) => {
+                                  const vendorLabel =
+                                    m.provider === "huawei"
+                                      ? t("essHuaweiFusionSolar")
+                                      : m.provider === "ubetter"
+                                        ? t("essUbetter")
+                                        : m.provider === "deye"
+                                          ? t("essDeyeCloud")
+                                          : m.provider === "gridlab"
+                                            ? t("essGridLab")
+                                            : m.provider || "";
+                                  return (
+                                    <li
+                                      key={`${m.provider}:${m.sourceId}`}
+                                      className={
+                                        m.ok
+                                          ? "pf-plant-member pf-plant-member--ok"
+                                          : "pf-plant-member pf-plant-member--err"
+                                      }
+                                    >
+                                      <span>
+                                        {vendorLabel ? `${vendorLabel} · ` : ""}
+                                        {m.label || m.sourceId}
+                                        {m.socPercent != null &&
+                                        Number.isFinite(Number(m.socPercent))
+                                          ? ` · ${inverterSocFmt.format(Number(m.socPercent))}%`
+                                          : ""}
+                                      </span>
+                                      <span>
+                                        {m.ok
+                                          ? t("plantMemberOk")
+                                          : m.error || t("plantMemberError")}
+                                      </span>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            </div>
+                          </div>
+                        </div>
+                      ) : selHuaweiStationCode ||
+                        selEvPortsAggregate ||
+                        selGridlabDeviceId ? null : selUbetterSn &&
                         ubetterListReady &&
                         !ubetterRows.error &&
                         !ubetterRows.authFailed ? (

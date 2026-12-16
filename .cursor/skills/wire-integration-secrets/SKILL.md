@@ -73,7 +73,7 @@ after merge. Without it, redeploy still yields `configured: false`.
 | Integration | Secret(s) |
 |-------------|-----------|
 | Deye | `DEYE_PASSWORD`, `DEYE_APP_SECRET`, … |
-| Ubetter | `UBETTER_PASSWORD`, `UBETTER_220KM_PASSWORD` |
+| Ubetter | `UBETTER_PASSWORD`, `UBETTER_220KM_PASSWORD`, `UBETTER_INDEX_PASSWORD` |
 | Huawei | `HUAWEI_SYSTEM_CODE`, … |
 | OREE / ENTSO-E | `OREE_API_KEY`, `ENTSOE_SECURITY_TOKEN` |
 | GridLab | `GRIDLAB_PASSWORD` only (URL/user/device hardcoded) |

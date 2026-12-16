@@ -224,6 +224,97 @@ a.logout {
   cursor: pointer;
 }
 
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.panelHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.panelTitle {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.field,
+.checkField {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.field input,
+.field select,
+.field textarea {
+  font: inherit;
+  padding: 0.55rem 0.7rem;
+  border-radius: 8px;
+  border: 1px solid #b7c4bc;
+  background: #fff;
+  font-weight: 400;
+}
+
+.checkField {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 500;
+}
+
+.checkField input {
+  width: 1rem;
+  height: 1rem;
+}
+
+.formActions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.fieldset {
+  grid-column: 1 / -1;
+  border: 1px solid #c9d5ce;
+  border-radius: 10px;
+  padding: 0.75rem 1rem 1rem;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.fieldset legend {
+  padding: 0 0.35rem;
+  font-weight: 650;
+}
+
+.sourceGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+}
+
+.sourceGroupTitle {
+  margin: 0.4rem 0 0.15rem;
+  font-size: 0.95rem;
+}
+
+.muted {
+  color: #6a7b72;
+  font-weight: 400;
+}
+
 .weekBar {
   display: flex;
   justify-content: space-between;

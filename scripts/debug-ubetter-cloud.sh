@@ -5,11 +5,14 @@
 #   ./scripts/debug-ubetter-cloud.sh              # default SN prefix UBT_160
 #   ./scripts/debug-ubetter-cloud.sh UBT_160kWh_test
 #
-# Password: UBETTER_PASSWORD (cabinettest) and/or UBETTER_220KM_PASSWORD (220km).
-# Dedicated 220km account:
+# Password: UBETTER_PASSWORD (cabinettest), UBETTER_220KM_PASSWORD (220km),
+#   UBETTER_INDEX_PASSWORD (index).
+# Dedicated accounts:
 #   ACCOUNT=220km ./scripts/debug-ubetter-cloud.sh
+#   ACCOUNT=index ./scripts/debug-ubetter-cloud.sh
 # Optional overrides: UBETTER_BASE_URL, UBETTER_USERNAME, UBETTER_TENANT_USERNAME,
-#   UBETTER_220KM_USERNAME, UBETTER_220KM_TENANT_USERNAME
+#   UBETTER_220KM_USERNAME, UBETTER_220KM_TENANT_USERNAME,
+#   UBETTER_INDEX_USERNAME, UBETTER_INDEX_TENANT_USERNAME
 #
 # Docs: docs/postman/ubetter-api.postman_collection.json
 
@@ -32,6 +35,12 @@ if [[ "${ACCOUNT}" == "220km" ]]; then
   PASSWORD="${UBETTER_220KM_PASSWORD:-}"
   DEVICE_FILTER="${1:-UBT042}"
   PASS_ENV_NAME=UBETTER_220KM_PASSWORD
+elif [[ "${ACCOUNT}" == "index" ]]; then
+  USERNAME="${UBETTER_INDEX_USERNAME:-index}"
+  TENANT_USERNAME="${UBETTER_INDEX_TENANT_USERNAME:-index}"
+  PASSWORD="${UBETTER_INDEX_PASSWORD:-}"
+  DEVICE_FILTER="${1:-}"
+  PASS_ENV_NAME=UBETTER_INDEX_PASSWORD
 else
   USERNAME="${UBETTER_USERNAME:-cabinettest}"
   TENANT_USERNAME="${UBETTER_TENANT_USERNAME:-cabinettest}"
