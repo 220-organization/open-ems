@@ -1149,6 +1149,102 @@ def _parse_gridlab_device_id(raw: Optional[str]) -> Optional[int]:
     return n if n > 0 else None
 
 
+def _parse_plant_id(raw: Optional[str]) -> Optional[int]:
+    """Positive integer plant id from query string (same rules as gridlabDeviceId)."""
+    return _parse_gridlab_device_id(raw)
+
+
+def _combine_import_weighted_dam(
+    parts: list[tuple[float, Optional[float]]],
+) -> tuple[float, Optional[float]]:
+    """Merge per-member (import_kwh, dam_avg) into plant volume-weighted DAM."""
+    total_imp = 0.0
+    weighted = 0.0
+    any_dam = False
+    for imp_raw, dam in parts:
+        try:
+            imp = float(imp_raw or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if imp <= 1e-12 or dam is None:
+            if imp > 1e-12:
+                total_imp += imp
+            continue
+        try:
+            dam_f = float(dam)
+        except (TypeError, ValueError):
+            total_imp += imp
+            continue
+        if dam_f != dam_f:  # NaN
+            total_imp += imp
+            continue
+        total_imp += imp
+        weighted += imp * dam_f
+        any_dam = True
+    if not any_dam or total_imp <= 1e-12:
+        return total_imp, None
+    return total_imp, weighted / total_imp
+
+
+async def _member_import_weighted_dam_kyiv(
+    session: AsyncSession,
+    provider: str,
+    source_id: str,
+    start: date,
+    end: date,
+) -> tuple[float, Optional[float]]:
+    """Import-weighted DAM for one plant member (deye/huawei/ubetter/gridlab)."""
+    prov = (provider or "").strip().lower()
+    sid = (source_id or "").strip()
+    if not sid:
+        return 0.0, None
+    if prov == "deye":
+        return await _deye_import_weighted_dam_kyiv(session, sid, start, end)
+    if prov == "huawei":
+        return await _huawei_import_weighted_dam_kyiv(session, sid, start, end)
+    if prov == "ubetter":
+        return await _ubetter_import_weighted_dam_kyiv(session, sid, start, end)
+    if prov == "gridlab":
+        gl = _parse_gridlab_device_id(sid)
+        if not gl:
+            return 0.0, None
+        return await _gridlab_import_weighted_dam_kyiv(session, gl, start, end)
+    return 0.0, None
+
+
+async def _plant_import_weighted_dam_kyiv(
+    session: AsyncSession,
+    plant_id: int,
+    start: date,
+    end: date,
+) -> tuple[float, Optional[float]]:
+    """
+    Plant-scoped import-weighted DAM: sum member import × DAM / sum import across
+    all deye/huawei/ubetter/gridlab members.
+    """
+    from app.plant_store import get_plant
+
+    plant = await get_plant(session, int(plant_id), include_members=True)
+    if plant is None or not getattr(plant, "members", None):
+        return 0.0, None
+    # Sequential: one AsyncSession must not run concurrent awaits.
+    parts: list[tuple[float, Optional[float]]] = []
+    for row in plant.members:
+        provider = str(getattr(row, "provider", "") or "")
+        source_id = str(getattr(row, "source_id", "") or "")
+        parts.append(
+            await _member_import_weighted_dam_kyiv(session, provider, source_id, start, end)
+        )
+    return _combine_import_weighted_dam(parts)
+
+
+async def _plant_import_weighted_dam_mtd_kyiv(
+    session: AsyncSession, plant_id: int
+) -> tuple[float, Optional[float]]:
+    today = _kyiv_today()
+    return await _plant_import_weighted_dam_kyiv(session, plant_id, _month_first(today), today)
+
+
 async def _monthly_retail_tariff_bars(
     session: AsyncSession,
     months: int = 12,
@@ -1158,12 +1254,14 @@ async def _monthly_retail_tariff_bars(
     ev_ports_acdc: Optional[str] = None,
     gridlab_device_id: Optional[int] = None,
     ubetter_sn: Optional[str] = None,
+    plant_id: Optional[int] = None,
 ) -> list[dict[str, Any]]:
     """
     One bar per Kyiv calendar month: retail incl. distribution + VAT.
 
     Fleet (no device): plain average DAM over the month.
     Per Deye inverter: volume-weighted DAM from backfilled hourly import when present, else 5‑min samples.
+    Plant: volume-weighted DAM across all plant members' grid import.
     Oldest month first.
     """
     if not oree_dam_configured():
@@ -1177,7 +1275,8 @@ async def _monthly_retail_tariff_bars(
     if ev not in ("dc", "ac", "bb"):
         ev = ""
     gl = int(gridlab_device_id) if gridlab_device_id and int(gridlab_device_id) > 0 else 0
-    device_scope = bool(sn or hw or ev or gl or ub)
+    pid = int(plant_id) if plant_id and int(plant_id) > 0 else 0
+    device_scope = bool(sn or hw or ev or gl or ub or pid)
     n = max(1, min(int(months), 36))
     raw_bars: list[dict[str, Any]] = []
     y, m = today.year, today.month
@@ -1195,7 +1294,9 @@ async def _monthly_retail_tariff_bars(
         dam_avg: Optional[float] = None
         import_kwh: Optional[float] = None
         if device_scope:
-            if sn:
+            if pid:
+                import_kwh, dam_avg = await _plant_import_weighted_dam_kyiv(session, pid, first, end)
+            elif sn:
                 import_kwh, dam_avg = await _deye_import_weighted_dam_kyiv(session, sn, first, end)
             elif hw:
                 import_kwh, dam_avg = await _huawei_import_weighted_dam_kyiv(session, hw, first, end)
@@ -1273,8 +1374,9 @@ async def _finalize_landing_response(
     ev_ports_acdc_for_import_mtd: Optional[str] = None,
     gridlab_device_id_for_import_mtd: Optional[int] = None,
     ubetter_sn_for_import_mtd: Optional[str] = None,
+    plant_id_for_import_mtd: Optional[int] = None,
 ) -> JSONResponse:
-    """Attach Kyiv DAM month comparison and optional per-device import-weighted DAM MTD (Deye/Huawei/Ubetter/GridLab/EV)."""
+    """Attach Kyiv DAM month comparison and optional per-device/plant import-weighted DAM MTD."""
     today = _kyiv_today()
     zone = settings.OREE_COMPARE_ZONE_EIC
     dam: dict[str, Any] = {
@@ -1322,8 +1424,28 @@ async def _finalize_landing_response(
         if gridlab_device_id_for_import_mtd and int(gridlab_device_id_for_import_mtd) > 0
         else 0
     )
+    plant_imp = (
+        int(plant_id_for_import_mtd)
+        if plant_id_for_import_mtd and int(plant_id_for_import_mtd) > 0
+        else 0
+    )
     if oree_dam_configured():
-        if sn_imp:
+        if plant_imp:
+            try:
+                imp_kwh, wavg = await _plant_import_weighted_dam_mtd_kyiv(session, plant_imp)
+                dam["currentMonthDeviceGridImportKwhMtd"] = imp_kwh
+                dam["currentMonthDeviceImportWeightedAvgDamUahPerKwhMtd"] = wavg
+                prev_imp, prev_wavg = await _plant_import_weighted_dam_kyiv(
+                    session, plant_imp, prev_start, prev_end
+                )
+                dam["prevMonthDeviceGridImportKwh"] = prev_imp
+                dam["prevMonthDeviceImportWeightedAvgDamUahPerKwh"] = prev_wavg
+            except Exception as exc:
+                logger.exception("landing-totals plant import weighted DAM: %s", exc)
+                dam["currentMonthDeviceGridImportKwhMtd"] = None
+                dam["currentMonthDeviceImportWeightedAvgDamUahPerKwhMtd"] = None
+                dam["deviceImportDamDetail"] = "plant_import_dam_failed"
+        elif sn_imp:
             try:
                 imp_kwh, wavg = await _device_import_weighted_dam_mtd_kyiv(session, sn_imp)
                 dam["currentMonthDeviceGridImportKwhMtd"] = imp_kwh
@@ -1493,7 +1615,8 @@ async def _finalize_landing_response(
     # All-time DAM import cost / export revenue for landing metric dropdown labels.
     payload["totalImportCostUah"] = None
     payload["totalExportRevenueUah"] = None
-    if oree_dam_configured() and not ev_imp:
+    # Plant scope uses PlantTotalsPanel for energy money; skip fleet fallback here.
+    if oree_dam_configured() and not ev_imp and not plant_imp:
         try:
             if sn_imp:
                 imp_uah, exp_uah = await _sample_import_export_dam_uah_all(
@@ -1626,6 +1749,14 @@ async def landing_totals(
         pattern=r"^[0-9]+$",
         description="Optional GridLab BESS device id — import-weighted DAM from gridlab_power_sample.",
     ),
+    plant_id: Optional[str] = Query(
+        default=None,
+        alias="plantId",
+        min_length=1,
+        max_length=16,
+        pattern=r"^[0-9]+$",
+        description="Optional plant id — import-weighted DAM across all plant members.",
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
     """
@@ -1665,6 +1796,9 @@ async def landing_totals(
 
     When ``ubetterSn`` is set, ``totalExportKwh`` and import-weighted DAM come from ``ubetter_power_sample``
     for that device (``grid_power_w < 0`` export, ``grid_power_w > 0`` import). Mutually exclusive with other scopes.
+
+    When ``plantId`` is set, ``dam.currentMonthDeviceImportWeightedAvgDamUahPerKwhMtd`` is the volume-weighted
+    DAM across all plant members' grid import (Deye/Huawei/Ubetter/GridLab). Mutually exclusive with other scopes.
     """
     hw = (huawei_station_code or "").strip()
     sn_req = (device_sn or "").strip()
@@ -1673,12 +1807,25 @@ async def landing_totals(
     if ev not in ("dc", "ac", "bb"):
         ev = ""
     gl = _parse_gridlab_device_id(gridlab_device_id)
-    scope_count = sum(1 for x in (hw, sn_req, ev, gl, ub) if x)
+    pid = _parse_plant_id(plant_id)
+    scope_count = sum(1 for x in (hw, sn_req, ev, gl, ub, pid) if x)
     if scope_count > 1:
         return JSONResponse(
             status_code=400,
             content={"ok": False, "error": "landing_totals_scope_mutually_exclusive"},
             headers=_NO_STORE,
+        )
+
+    if pid:
+        payload_plant: dict[str, Any] = {
+            "ok": True,
+            "exportScope": "plant",
+            "plantId": pid,
+        }
+        return await _finalize_landing_response(
+            db,
+            payload_plant,
+            plant_id_for_import_mtd=pid,
         )
 
     if ev:
@@ -2361,14 +2508,22 @@ async def monthly_retail_tariff_bars(
         pattern=r"^[0-9]+$",
         description="GridLab BESS device id — import-weighted DAM per month from gridlab_power_sample.",
     ),
+    plant_id: Optional[str] = Query(
+        default=None,
+        alias="plantId",
+        min_length=1,
+        max_length=16,
+        pattern=r"^[0-9]+$",
+        description="Plant id — import-weighted DAM per month across all plant members.",
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
     """
     Monthly retail tariff (DAM + distribution + VAT) for the landing «Monthly rates» bar chart.
 
-    Without deviceSn/huaweiStationCode/ubetterSn/gridlabDeviceId: fleet average DAM per month.
-    With device: volume-weighted DAM from that inverter's grid import × hourly DAM.
-    Each device-scoped bar also includes ``fleetAvgRetailUahPerKwh`` (Ukraine calendar DAM + dist + VAT).
+    Without deviceSn/huaweiStationCode/ubetterSn/gridlabDeviceId/plantId: fleet average DAM per month.
+    With device or plant: volume-weighted DAM from that scope's grid import × hourly DAM.
+    Each device/plant-scoped bar also includes ``fleetAvgRetailUahPerKwh`` (Ukraine calendar DAM + dist + VAT).
     """
     sn = (device_sn or "").strip()
     hw = (huawei_station_code or "").strip()
@@ -2377,7 +2532,8 @@ async def monthly_retail_tariff_bars(
     if ev not in ("dc", "ac", "bb"):
         ev = ""
     gl = _parse_gridlab_device_id(gridlab_device_id)
-    scope_count = sum(1 for x in (sn, hw, ev, gl, ub) if x)
+    pid = _parse_plant_id(plant_id)
+    scope_count = sum(1 for x in (sn, hw, ev, gl, ub, pid) if x)
     if scope_count > 1:
         return JSONResponse(
             status_code=400,
@@ -2404,6 +2560,7 @@ async def monthly_retail_tariff_bars(
             ev_ports_acdc=ev or None,
             gridlab_device_id=gl,
             ubetter_sn=ub or None,
+            plant_id=pid,
         )
         return JSONResponse(
             content={
@@ -2411,12 +2568,17 @@ async def monthly_retail_tariff_bars(
                 "configured": True,
                 "zoneEic": settings.OREE_COMPARE_ZONE_EIC,
                 "months": len(bars),
-                "scope": "import_weighted_dam" if (sn or hw or ev or gl or ub) else "fleet_dam_avg",
+                "scope": (
+                    "import_weighted_dam"
+                    if (sn or hw or ev or gl or ub or pid)
+                    else "fleet_dam_avg"
+                ),
                 "deviceSn": sn or None,
                 "huaweiStationCode": hw or None,
                 "ubetterSn": ub or None,
                 "evPortsAcdc": ev or None,
                 "gridlabDeviceId": gl,
+                "plantId": pid,
                 "bars": bars,
             },
             headers=_NO_STORE,

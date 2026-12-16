@@ -237,6 +237,9 @@ export default function MonthlyRetailTariffChartModal({
       return undefined;
     }
     let cancelled = false;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    // Do not put `t` in deps — parent re-renders (plant live poll) recreate `t` and
+    // would cancel/restart fetch forever on loading.
     const uahUnit = t('powerFlowPeakHourlyChartYAxisUah');
     const load = async (initial = true) => {
       if (initial) {
@@ -244,7 +247,10 @@ export default function MonthlyRetailTariffChartModal({
         setRows([]);
       }
       try {
-        const r = await fetch(fetchUrl, { cache: 'no-store' });
+        const r = await fetch(fetchUrl, {
+          cache: 'no-store',
+          signal: controller?.signal,
+        });
         const data = await r.json().catch(() => ({}));
         if (cancelled) return;
         if (!r.ok || !data.ok) {
@@ -279,8 +285,8 @@ export default function MonthlyRetailTariffChartModal({
         setChartScope(data.scope === 'import_weighted_dam' ? 'import_weighted_dam' : 'fleet_dam_avg');
         setRows(buildChartRows(bars, bcp47, uahUnit));
         setStatus('ready');
-      } catch {
-        if (cancelled) return;
+      } catch (err) {
+        if (cancelled || err?.name === 'AbortError') return;
         if (shouldUseLocalMonthlyRatesDemo(fetchUrl)) {
           setChartScope('import_weighted_dam');
           setRows(buildChartRows(localMonthlyRatesDemoBars(), bcp47, uahUnit));
@@ -297,9 +303,11 @@ export default function MonthlyRetailTariffChartModal({
     window.addEventListener('deye-energy-backfill-done', onBackfillDone);
     return () => {
       cancelled = true;
+      controller?.abort();
       window.removeEventListener('deye-energy-backfill-done', onBackfillDone);
     };
-  }, [open, fetchUrl, bcp47, t]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- t intentionally omitted (see above)
+  }, [open, fetchUrl, bcp47]);
 
   useEffect(() => {
     if (!open) return undefined;
