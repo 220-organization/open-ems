@@ -549,7 +549,7 @@
   "roiUnderDevelopment": "Coming soon",
   "roiStackAria": "ROI sources: load kWh · DAM (Kyiv) · PV reference · other — placeholders.",
   "roiSetupTitle": "ROI statistics",
-  "inverterEventsTitle": "Inverter events",
+  "inverterEventsTitle": "Logs",
   "inverterEventsLive": "live",
   "inverterEventsEmpty": "No events in the last 7 days.",
   "inverterEventsError": "Could not load inverter events.",
