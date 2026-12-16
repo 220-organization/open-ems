@@ -2,16 +2,24 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from datetime import date as date_cls
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
-from app.plant_service import get_plant_power_flow, list_enabled_plants_public
+from app.plant_service import (
+    get_plant_power_flow,
+    get_plant_soc_history_day,
+    list_enabled_plants_public,
+)
 
 router = APIRouter(prefix="/api/plants", tags=["plants"])
 
 _NO_STORE_CACHE = {"Cache-Control": "no-store"}
+logger = logging.getLogger(__name__)
 
 
 @router.get("")
@@ -23,6 +31,35 @@ async def list_plants_route(db: AsyncSession = Depends(get_db)):
 @router.get("/{plant_id}/power-flow")
 async def plant_power_flow_route(plant_id: int, db: AsyncSession = Depends(get_db)):
     body = await get_plant_power_flow(db, plant_id)
+    if body.get("reason") == "not_found":
+        raise HTTPException(status_code=404, detail="plant not found")
+    return JSONResponse(content=body, headers=_NO_STORE_CACHE)
+
+
+@router.get("/{plant_id}/soc-history-day")
+async def plant_soc_history_day_route(
+    plant_id: int,
+    date: str = Query(
+        ...,
+        min_length=10,
+        max_length=10,
+        pattern=r"^\d{4}-\d{2}-\d{2}$",
+        description="Calendar day YYYY-MM-DD (Europe/Kyiv boundaries)",
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    """Aggregated SoC / grid / PV / load for a plant (sum energy, capacity-weighted SoC)."""
+    try:
+        trade_day = date_cls.fromisoformat(date)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid date; use YYYY-MM-DD") from exc
+    try:
+        body = await get_plant_soc_history_day(db, plant_id, trade_day)
+    except Exception as exc:
+        logger.exception(
+            "GET /api/plants/%s/soc-history-day — failed: %s", plant_id, exc
+        )
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
     if body.get("reason") == "not_found":
         raise HTTPException(status_code=404, detail="plant not found")
     return JSONResponse(content=body, headers=_NO_STORE_CACHE)

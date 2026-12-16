@@ -1410,6 +1410,8 @@
   "adminUbetterEnabled": "Enabled",
   "adminUbetterPassword": "Password",
   "adminUbetterPasswordKeep": "Password (leave empty to keep)",
+  "adminUbetterPasswordShow": "Show",
+  "adminUbetterPasswordHide": "Hide",
   "adminUbetterBaseUrl": "Base URL (optional)",
   "adminUbetterTest": "Test login",
   "adminUbetterDeleteConfirm": "Delete tenant {{key}}?",

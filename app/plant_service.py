@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import date
 from typing import Any, Optional
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -252,4 +253,223 @@ async def get_plant_power_flow(db: AsyncSession, plant_id: int) -> dict[str, Any
         ),
         "socPercent": weighted_soc(soc_samples),
         "members": member_rows,
+    }
+
+
+def _empty_hour_lists() -> tuple[
+    list[Optional[float]],
+    list[Optional[float]],
+    list[Optional[float]],
+    list[Optional[float]],
+    list[Optional[float]],
+    list[Optional[bool]],
+]:
+    return (
+        [None] * 24,
+        [None] * 24,
+        [None] * 24,
+        [None] * 24,
+        [None] * 24,
+        [None] * 24,
+    )
+
+
+def _sum_hour_lists(
+    parts: list[list[Optional[float]]],
+) -> list[Optional[float]]:
+    out: list[Optional[float]] = []
+    for h in range(24):
+        vals = [row[h] for row in parts if row[h] is not None]
+        out.append(float(sum(vals)) if vals else None)
+    return out
+
+
+def _or_hour_bools(parts: list[list[Optional[bool]]]) -> list[Optional[bool]]:
+    out: list[Optional[bool]] = []
+    for h in range(24):
+        known = [row[h] for row in parts if row[h] is not None]
+        if not known:
+            out.append(None)
+        else:
+            out.append(any(known))
+    return out
+
+
+async def _member_day_history(
+    db: AsyncSession,
+    provider: str,
+    source_id: str,
+    trade_day: date,
+) -> tuple[
+    list[Optional[float]],
+    list[Optional[float]],
+    list[Optional[float]],
+    list[Optional[float]],
+    list[Optional[float]],
+    list[Optional[bool]],
+]:
+    provider = (provider or "").strip().lower()
+    source_id = (source_id or "").strip()
+    if not source_id:
+        return _empty_hour_lists()
+    try:
+        if provider == "deye":
+            from app.deye_soc_service import hourly_inverter_history_for_kyiv_day
+
+            soc, grid, hz, pv, load, _imp = await hourly_inverter_history_for_kyiv_day(
+                db, source_id, trade_day
+            )
+            return soc, grid, hz, pv, load, [None] * 24
+        if provider == "ubetter":
+            from app.ubetter_power_service import hourly_device_history_for_kyiv_day
+
+            return await hourly_device_history_for_kyiv_day(db, source_id, trade_day)
+        if provider == "gridlab":
+            from app.gridlab_power_service import hourly_device_history_for_kyiv_day
+
+            soc, grid, hz, pv, load = await hourly_device_history_for_kyiv_day(
+                db, int(source_id), trade_day
+            )
+            return soc, grid, hz, pv, load, [None] * 24
+        if provider == "huawei":
+            from app.huawei_power_service import get_station_hourly_chart_from_db
+
+            body = await get_station_hourly_chart_from_db(
+                db, source_id, trade_day.isoformat()
+            )
+            hours = body.get("hours") if isinstance(body, dict) else None
+            soc = [None] * 24
+            grid = [None] * 24
+            hz = [None] * 24
+            pv = [None] * 24
+            load = [None] * 24
+            off = [None] * 24
+            if isinstance(hours, list):
+                for row in hours:
+                    if not isinstance(row, dict):
+                        continue
+                    try:
+                        h = int(row.get("hour") or 0) - 1
+                    except (TypeError, ValueError):
+                        continue
+                    if h < 0 or h > 23:
+                        continue
+                    imp = _float_or_none(row.get("gridImportKwh")) or 0.0
+                    exp = abs(_float_or_none(row.get("gridExportKwh")) or 0.0)
+                    # Average W over the hour from net grid kWh.
+                    grid[h] = (imp - exp) * 1000.0
+                    pv[h] = _float_or_none(row.get("generationKwh"))
+                    cons = _float_or_none(row.get("consumptionKwh"))
+                    load[h] = abs(cons) if cons is not None else None
+            return soc, grid, hz, pv, load, off
+    except Exception:
+        logger.exception(
+            "Plant member history failed provider=%s source=%s",
+            provider,
+            source_id,
+        )
+    return _empty_hour_lists()
+
+
+async def get_plant_soc_history_day(
+    db: AsyncSession,
+    plant_id: int,
+    trade_day: date,
+) -> dict[str, Any]:
+    """Merge member day histories: capacity-weighted SoC, summed energy/grid."""
+    plant = await get_plant(db, plant_id, include_members=True)
+    if plant is None or not plant.enabled:
+        return {
+            "ok": False,
+            "reason": "not_found",
+            "plantId": plant_id,
+            "date": trade_day.isoformat(),
+            "hourlySocPercent": [None] * 24,
+            "hourlyGridPowerW": [None] * 24,
+            "hourlyGridFrequencyHz": [None] * 24,
+            "hourlyPvKwh": [None] * 24,
+            "hourlyLoadKwh": [None] * 24,
+            "hourlyOffGrid": [None] * 24,
+        }
+    members = list(plant.members or [])
+    if not members:
+        return {
+            "ok": True,
+            "configured": True,
+            "plantId": int(plant.id),
+            "name": plant.name,
+            "date": trade_day.isoformat(),
+            "hourlySocPercent": [None] * 24,
+            "hourlyGridPowerW": [None] * 24,
+            "hourlyGridFrequencyHz": [None] * 24,
+            "hourlyPvKwh": [None] * 24,
+            "hourlyLoadKwh": [None] * 24,
+            "hourlyOffGrid": [None] * 24,
+            "members": [],
+        }
+
+    histories = await asyncio.gather(
+        *[_member_day_history(db, m.provider, m.source_id, trade_day) for m in members]
+    )
+
+    soc_parts: list[list[Optional[float]]] = []
+    cap_parts: list[Optional[float]] = []
+    grid_parts: list[list[Optional[float]]] = []
+    hz_parts: list[list[Optional[float]]] = []
+    pv_parts: list[list[Optional[float]]] = []
+    load_parts: list[list[Optional[float]]] = []
+    off_parts: list[list[Optional[bool]]] = []
+    member_meta: list[dict[str, Any]] = []
+
+    for m, hist in zip(members, histories):
+        soc, grid, hz, pv, load, off = hist
+        cap = _float_or_none(m.capacity_kwh)
+        soc_parts.append(soc)
+        cap_parts.append(cap)
+        grid_parts.append(grid)
+        hz_parts.append(hz)
+        pv_parts.append(pv)
+        load_parts.append(load)
+        off_parts.append(off)
+        member_meta.append(
+            {
+                **member_to_dict(m),
+                "hasSoc": any(v is not None for v in soc),
+                "hasEnergy": any(v is not None for v in pv)
+                or any(v is not None for v in load),
+            }
+        )
+
+    hourly_soc: list[Optional[float]] = []
+    for h in range(24):
+        samples = [(soc_parts[i][h], cap_parts[i]) for i in range(len(soc_parts))]
+        hourly_soc.append(weighted_soc(samples))
+
+    caps = [c for c in cap_parts if c is not None and c > 0]
+    capacity_kwh = float(sum(caps)) if caps else None
+
+    return {
+        "ok": True,
+        "configured": True,
+        "plantId": int(plant.id),
+        "name": plant.name,
+        "date": trade_day.isoformat(),
+        "capacityKwh": capacity_kwh,
+        "hourlySocPercent": hourly_soc,
+        "hourlyGridPowerW": _sum_hour_lists(grid_parts),
+        "hourlyGridFrequencyHz": [
+            next(
+                (
+                    hz_parts[i][h]
+                    for i in range(len(hz_parts))
+                    if hz_parts[i][h] is not None
+                ),
+                None,
+            )
+            for h in range(24)
+        ],
+        "hourlyPvKwh": _sum_hour_lists(pv_parts),
+        "hourlyLoadKwh": _sum_hour_lists(load_parts),
+        "hourlyOffGrid": _or_hour_bools(off_parts),
+        "members": member_meta,
     }
