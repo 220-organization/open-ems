@@ -1431,6 +1431,7 @@
   "adminPlantCapacityPlaceholder": "кВт·год",
   "adminPlantDeleteConfirm": "Видалити об'єкт «{{name}}»?",
   "essPlants": "Об'єкти",
+  "plantTotalsTitle": "Енергія об'єкта",
   "plantMembersTitle": "Склад об'єкта",
   "plantMemberOk": "OK",
   "plantMemberError": "Помилка",
