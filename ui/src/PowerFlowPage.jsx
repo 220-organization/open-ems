@@ -6227,16 +6227,39 @@ export default function PowerFlowPage({
   /** Miner: B2B /api/b2b/miner-power (220-km) only — no simulated miner in fleet view. */
   const displayMinerW = showMinerNode ? liveMinerW : null;
   const minerFlowW = showMinerNode ? (liveMinerW ?? 0) : 0;
+  /** Plant hub: load = PV + grid(+import/−export) + battery(+discharge/−charge). */
+  const plantDerivedLoadW = (() => {
+    if (!selPlantId || !plantLive) return null;
+    const parts = [];
+    if (plantLive.pvPowerW != null && Number.isFinite(plantLive.pvPowerW)) {
+      parts.push(Math.max(0, plantLive.pvPowerW));
+    }
+    if (plantLive.gridPowerW != null && Number.isFinite(plantLive.gridPowerW)) {
+      parts.push(plantLive.gridPowerW);
+    }
+    if (
+      plantLive.batteryPowerW != null &&
+      Number.isFinite(plantLive.batteryPowerW)
+    ) {
+      parts.push(plantLive.batteryPowerW);
+    }
+    if (!parts.length) {
+      return plantLive.loadPowerW != null &&
+        Number.isFinite(plantLive.loadPowerW)
+        ? Math.max(0, plantLive.loadPowerW)
+        : null;
+    }
+    const sum = parts.reduce((a, b) => a + b, 0);
+    return Number.isFinite(sum) ? Math.max(0, sum) : null;
+  })();
   const displayLoadW = fleetLoadTelemetryActive
     ? fleetLoadW
     : Boolean(selGridlabDeviceId) &&
         gridlabLive?.loadPowerW != null &&
         Number.isFinite(gridlabLive.loadPowerW)
       ? Math.max(0, gridlabLive.loadPowerW)
-      : Boolean(selPlantId) &&
-          plantLive?.loadPowerW != null &&
-          Number.isFinite(plantLive.loadPowerW)
-        ? Math.max(0, plantLive.loadPowerW)
+      : Boolean(selPlantId)
+        ? plantDerivedLoadW
         : Boolean(selUbetterSn) &&
             ubetterLive?.loadPowerW != null &&
             Number.isFinite(ubetterLive.loadPowerW)
@@ -8999,6 +9022,14 @@ export default function PowerFlowPage({
                             ) : fleetDeyePollBusy ? (
                               "…"
                             ) : fleetLoadTelemetryActive ? (
+                              formatPower(displayLoadW, t, bcp47)
+                            ) : (
+                              formatPower(null, t, bcp47)
+                            )
+                          ) : selPlantId ? (
+                            plantLiveLoading && displayLoadW == null ? (
+                              "…"
+                            ) : displayLoadW != null ? (
                               formatPower(displayLoadW, t, bcp47)
                             ) : (
                               formatPower(null, t, bcp47)

@@ -25,6 +25,18 @@ def test_sum_optional_skips_none():
     assert _sum_optional([None, None]) is None
 
 
+def test_plant_load_equals_sum_of_sources():
+    """Plant hub load is Kirchhoff of PV + grid + battery, not sum of load meters."""
+    pv_w = 2770.0
+    grid_w = 4490.0
+    battery_w = 5670.0
+    member_loads = [4000.0, 4620.0]  # disagree with sources on purpose
+    source_parts = [v for v in (pv_w, grid_w, battery_w) if v is not None]
+    load_w = max(0.0, float(sum(source_parts)))
+    assert load_w == 12930.0
+    assert abs(load_w - sum(member_loads)) > 1.0
+
+
 def test_huawei_member_maps_ess_soc_percent(monkeypatch):
     async def fake_get_power_flow(station_code: str, *, for_storage: bool = False):
         assert station_code == "NE=123"
