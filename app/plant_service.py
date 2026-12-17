@@ -246,16 +246,28 @@ async def get_plant_power_flow(db: AsyncSession, plant_id: int) -> dict[str, Any
         (_float_or_none(r.get("socPercent")), _float_or_none(r.get("capacityKwh")))
         for r in ok_rows
     ]
+    pv_w = _sum_optional([_float_or_none(r.get("pvPowerW")) for r in ok_rows])
+    grid_w = _sum_optional([_float_or_none(r.get("gridPowerW")) for r in ok_rows])
+    battery_w = _sum_optional([_float_or_none(r.get("batteryPowerW")) for r in ok_rows])
+    # Hub balance: load = PV + grid(+import/−export) + battery(+discharge/−charge).
+    # Prefer this over summing member load meters (they often disagree with sources).
+    source_parts = [v for v in (pv_w, grid_w, battery_w) if v is not None]
+    if source_parts:
+        load_w = float(sum(source_parts))
+        if load_w != load_w:  # NaN
+            load_w = None
+        elif load_w < 0:
+            load_w = 0.0
+    else:
+        load_w = _sum_optional([_float_or_none(r.get("loadPowerW")) for r in ok_rows])
     return {
         "ok": True,
         "plantId": int(plant.id),
         "name": plant.name,
-        "pvPowerW": _sum_optional([_float_or_none(r.get("pvPowerW")) for r in ok_rows]),
-        "gridPowerW": _sum_optional([_float_or_none(r.get("gridPowerW")) for r in ok_rows]),
-        "loadPowerW": _sum_optional([_float_or_none(r.get("loadPowerW")) for r in ok_rows]),
-        "batteryPowerW": _sum_optional(
-            [_float_or_none(r.get("batteryPowerW")) for r in ok_rows]
-        ),
+        "pvPowerW": pv_w,
+        "gridPowerW": grid_w,
+        "loadPowerW": load_w,
+        "batteryPowerW": battery_w,
         "socPercent": weighted_soc(soc_samples),
         "members": member_rows,
     }
