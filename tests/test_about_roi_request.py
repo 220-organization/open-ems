@@ -34,6 +34,23 @@ class TestAboutRoiRequestMessage(unittest.TestCase):
         self.assertIn("https://220-km.com:9220/about", msg)
         self.assertNotIn("<script>", msg)
 
+    def test_questionnaire_message_lists_answers(self) -> None:
+        msg = format_about_roi_request_message(
+            name="Олена",
+            phone="+380983333333",
+            company="ТОВ Сонце",
+            source="about_questionnaire",
+            questionnaire={
+                "role": {"label": "Посада", "value": "Головний енергетик"},
+                "sesStatus": {"label": "СЕС", "value": "Так, вже працює"},
+            },
+            page_url="https://220-km.com:9220/about/questionnaire",
+        )
+        self.assertIn("Анкета впровадження 220 EMS", msg)
+        self.assertIn("Головний енергетик", msg)
+        self.assertIn("Так, вже працює", msg)
+        self.assertIn("#АнкетаEMS", msg)
+
 
 class TestAboutRoiRequestEndpoint(unittest.TestCase):
     def setUp(self) -> None:

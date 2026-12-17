@@ -20,6 +20,7 @@ function emptyDraft() {
     amount_label: "",
     status: "requested",
     page_url: "",
+    payload: null,
   };
 }
 
@@ -34,7 +35,87 @@ function draftFromRow(row) {
     amount_label: row.amount_label || "",
     status: row.status || "requested",
     page_url: row.page_url || "",
+    payload:
+      row.payload && typeof row.payload === "object" ? row.payload : null,
   };
+}
+
+function formatPayloadValue(value) {
+  if (value == null) return "";
+  if (Array.isArray(value)) return value.map((v) => String(v)).join(", ");
+  if (typeof value === "object") {
+    if (value.value != null) return formatPayloadValue(value.value);
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return String(value);
+    }
+  }
+  return String(value);
+}
+
+/** Flatten stored sales payload into label/value rows for admin review. */
+function payloadDetailRows(payload, t) {
+  if (!payload || typeof payload !== "object") return [];
+  const rows = [];
+  const company = String(payload.company || "").trim();
+  if (company) {
+    rows.push({
+      key: "company",
+      label: t("adminBuyPayloadCompany"),
+      value: company,
+    });
+  }
+  const source = String(payload.source || "").trim();
+  if (source) {
+    rows.push({
+      key: "source",
+      label: t("adminBuyPayloadSource"),
+      value: source,
+    });
+  }
+
+  const questionnaire = payload.questionnaire;
+  const hasQuestionnaire =
+    questionnaire &&
+    typeof questionnaire === "object" &&
+    Object.keys(questionnaire).length > 0;
+  if (hasQuestionnaire) {
+    for (const [key, entry] of Object.entries(questionnaire)) {
+      if (!entry || typeof entry !== "object") {
+        const plain = formatPayloadValue(entry).trim();
+        rows.push({ key: `q:${key}`, label: key, value: plain || "—" });
+        continue;
+      }
+      const label = String(entry.label || key).trim() || key;
+      const value = formatPayloadValue(entry.value).trim();
+      rows.push({ key: `q:${key}`, label, value: value || "—" });
+    }
+  } else {
+    const comment = String(payload.comment || "").trim();
+    if (comment) {
+      rows.push({
+        key: "comment",
+        label: t("adminBuyPayloadComment"),
+        value: comment,
+      });
+    }
+  }
+
+  for (const [key, value] of Object.entries(payload)) {
+    if (
+      key === "company" ||
+      key === "comment" ||
+      key === "source" ||
+      key === "questionnaire"
+    ) {
+      continue;
+    }
+    const text = formatPayloadValue(value).trim();
+    if (!text) continue;
+    rows.push({ key: `extra:${key}`, label: key, value: text });
+  }
+  return rows;
 }
 
 function kindLabel(t, kind) {
@@ -138,6 +219,8 @@ export default function BuyRequestCrud({
       amount_label: draft.amount_label,
       status: draft.status,
       page_url: draft.page_url,
+      // Preserve questionnaire / company / comment JSON on admin edits
+      payload: draft.payload || null,
     };
     const url = draft.id
       ? `${apiBase()}/api/sales-buy-request/admin/${encodeURIComponent(draft.id)}`
@@ -181,15 +264,26 @@ export default function BuyRequestCrud({
     setDraft(draftFromRow(row));
   };
 
+  const draftPayloadRows = draft ? payloadDetailRows(draft.payload, t) : [];
+
   return (
     <section className={styles.crud}>
       <div className={styles.crudBar}>
         <h2 className={styles.crudTitle}>{t("adminSectionBuyRequest")}</h2>
         <div className={styles.crudActions}>
-          <button type="button" className={styles.submit} onClick={() => setDraft(emptyDraft())}>
+          <button
+            type="button"
+            className={styles.submit}
+            onClick={() => setDraft(emptyDraft())}
+          >
             {t("adminCreate")}
           </button>
-          <button type="button" className={styles.logout} onClick={load} disabled={loading}>
+          <button
+            type="button"
+            className={styles.logout}
+            onClick={load}
+            disabled={loading}
+          >
             {loading ? t("adminLoading") : t("adminRefresh")}
           </button>
         </div>
@@ -232,7 +326,9 @@ export default function BuyRequestCrud({
             <input
               className={styles.input}
               value={draft.slot_label}
-              onChange={(e) => setDraft({ ...draft, slot_label: e.target.value })}
+              onChange={(e) =>
+                setDraft({ ...draft, slot_label: e.target.value })
+              }
               placeholder="11.11.2026, 14:00"
             />
           </label>
@@ -249,7 +345,9 @@ export default function BuyRequestCrud({
             <input
               className={styles.input}
               value={draft.amount_label}
-              onChange={(e) => setDraft({ ...draft, amount_label: e.target.value })}
+              onChange={(e) =>
+                setDraft({ ...draft, amount_label: e.target.value })
+              }
             />
           </label>
           <label className={styles.label}>
@@ -274,11 +372,30 @@ export default function BuyRequestCrud({
               onChange={(e) => setDraft({ ...draft, page_url: e.target.value })}
             />
           </label>
+          {draftPayloadRows.length ? (
+            <div className={`${styles.span2} ${styles.payloadBox}`}>
+              <h3 className={styles.payloadTitle}>
+                {t("adminBuyPayloadTitle")}
+              </h3>
+              <dl className={styles.payloadList}>
+                {draftPayloadRows.map((row) => (
+                  <div key={row.key} className={styles.payloadRow}>
+                    <dt>{row.label}</dt>
+                    <dd>{row.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ) : null}
           <div className={styles.formButtons}>
             <button type="submit" className={styles.submit} disabled={busy}>
               {t("adminSave")}
             </button>
-            <button type="button" className={styles.logout} onClick={() => setDraft(null)}>
+            <button
+              type="button"
+              className={styles.logout}
+              onClick={() => setDraft(null)}
+            >
               {t("adminCancel")}
             </button>
           </div>
@@ -293,14 +410,18 @@ export default function BuyRequestCrud({
           onSelect={onSelect}
           metaLabel={(row) => {
             if (row.source === "consultation") {
-              return row.kind === "callback" ? t("rdnAdminKindCallback") : t("rdnAdminKindPayment");
+              return row.kind === "callback"
+                ? t("rdnAdminKindCallback")
+                : t("rdnAdminKindPayment");
             }
             return kindLabel(t, row.kind);
           }}
         />
       ) : null}
 
-      {!loading && items.length === 0 ? <p className={styles.lead}>{t("adminEmpty")}</p> : null}
+      {!loading && items.length === 0 ? (
+        <p className={styles.lead}>{t("adminEmpty")}</p>
+      ) : null}
       <div className={styles.tableWrap}>
         <table className={styles.table}>
           <thead>
@@ -328,10 +449,18 @@ export default function BuyRequestCrud({
                 <td>{row.amount_label || "—"}</td>
                 <td>{row.status}</td>
                 <td className={styles.rowActions}>
-                  <button type="button" className={styles.linkBtn} onClick={() => setDraft(draftFromRow(row))}>
+                  <button
+                    type="button"
+                    className={styles.linkBtn}
+                    onClick={() => setDraft(draftFromRow(row))}
+                  >
                     {t("adminEdit")}
                   </button>
-                  <button type="button" className={styles.linkBtn} onClick={() => remove(row)}>
+                  <button
+                    type="button"
+                    className={styles.linkBtn}
+                    onClick={() => remove(row)}
+                  >
                     {t("adminDelete")}
                   </button>
                 </td>

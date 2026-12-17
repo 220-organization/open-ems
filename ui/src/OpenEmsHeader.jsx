@@ -154,7 +154,11 @@ export default function OpenEmsHeader({
       href: commercialCatalogPath(),
       label: t("chargerCatalogNavLabel"),
     },
-    { page: "marketplace", href: "/marketplace", label: t("marketplaceNavLabel") },
+    {
+      page: "marketplace",
+      href: "/marketplace",
+      label: t("marketplaceNavLabel"),
+    },
     { page: "orderBess", href: "/order-bess", label: t("orderBessNavLabel") },
     {
       page: "rdnConsultation",
@@ -172,6 +176,9 @@ export default function OpenEmsHeader({
         activePage === "buyHomeCharger" || activePage === "buyCommercialCharger"
       );
     }
+    if (page === "landing") {
+      return activePage === "landing" || activePage === "questionnaire";
+    }
     return activePage === page;
   };
 
@@ -183,7 +190,7 @@ export default function OpenEmsHeader({
       onLangSelectChange({ target: { value: code } });
       setMenuOpen(false);
     },
-    [onLangSelectChange]
+    [onLangSelectChange],
   );
 
   const handleSharePage = useCallback(async () => {
@@ -191,7 +198,8 @@ export default function OpenEmsHeader({
     if (!payload) return;
     const onCatalog = activePage === "buyCommercialCharger";
     const url = onCatalog ? publicPageUrl(payload.url) : payload.url;
-    const copied = url === payload.url ? payload.copied : await copySharePageUrl(url);
+    const copied =
+      url === payload.url ? payload.copied : await copySharePageUrl(url);
     setShareModalUrl(url);
     setShareModalText(onCatalog ? t("commercialLandingShareText") : "");
     setShareModalCopied(copied);
@@ -219,7 +227,7 @@ export default function OpenEmsHeader({
       e.preventDefault();
       navigateOpenEmsHomeResetSource();
     },
-    [consumeBrandHoldClick]
+    [consumeBrandHoldClick],
   );
 
   const shellRef = useRef(null);
@@ -231,7 +239,11 @@ export default function OpenEmsHeader({
     };
     const onPointer = (event) => {
       const shell = shellRef.current;
-      if (shell && event.target instanceof Node && !shell.contains(event.target)) {
+      if (
+        shell &&
+        event.target instanceof Node &&
+        !shell.contains(event.target)
+      ) {
         setMenuOpen(false);
       }
     };
@@ -325,7 +337,10 @@ export default function OpenEmsHeader({
               />
             </span>
             {brandHolding ? (
-              <span className="landing-header__logo-progress" aria-hidden="true" />
+              <span
+                className="landing-header__logo-progress"
+                aria-hidden="true"
+              />
             ) : null}
           </a>
           <button
@@ -348,7 +363,9 @@ export default function OpenEmsHeader({
                     key={item.page}
                     className={
                       "landing-nav__link" +
-                      (isNavActive(item.page) ? " landing-nav__link--active" : "")
+                      (isNavActive(item.page)
+                        ? " landing-nav__link--active"
+                        : "")
                     }
                     href={item.href}
                   >
@@ -364,7 +381,10 @@ export default function OpenEmsHeader({
                 {SUPPORTED.map((code, index) => (
                   <Fragment key={code}>
                     {index > 0 ? (
-                      <span className="landing-header__lang-mark" aria-hidden="true">
+                      <span
+                        className="landing-header__lang-mark"
+                        aria-hidden="true"
+                      >
                         /
                       </span>
                     ) : null}

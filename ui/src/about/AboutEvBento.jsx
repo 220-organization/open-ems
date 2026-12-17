@@ -1,6 +1,8 @@
 import { aboutImg, EV_TILES } from "./aboutData";
 import { AboutIcon } from "./AboutIcons";
 
+const B2B_BILLING_HREF = "https://220-km.com/b2b";
+
 export default function AboutEvBento({ t }) {
   const img = aboutImg("ev-charger");
   return (
@@ -30,6 +32,27 @@ export default function AboutEvBento({ t }) {
             ))}
           </div>
         </div>
+        <aside
+          className="about-ev-discount"
+          aria-label={t("aboutEvDiscountAria")}
+        >
+          <div className="about-ev-discount__copy">
+            <p className="about-ev-discount__badge">
+              {t("aboutEvDiscountBadge")}
+            </p>
+            <p className="about-ev-discount__text">
+              {t("aboutEvDiscountText")}
+            </p>
+          </div>
+          <a
+            className="about-btn about-btn--pill about-ev-discount__cta"
+            href={B2B_BILLING_HREF}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {t("aboutEvDiscountCta")}
+          </a>
+        </aside>
       </div>
     </section>
   );

@@ -436,7 +436,7 @@ async def lifespan(app: FastAPI):
 
 
 _spa_desc = (
-    "Power flow UI (React): [/](/), [/about](/about). API docs: [/docs](/docs)."
+    "Power flow UI (React): [/](/), [/about](/about), [/about/questionnaire](/about/questionnaire). API docs: [/docs](/docs)."
     if settings.OPEN_EMS_SERVE_SPA
     else "REST API only — run the CRA dev server for the Power flow UI. API docs: [/docs](/docs)."
 )
@@ -538,6 +538,10 @@ if settings.OPEN_EMS_SERVE_SPA:
 
     @app.get("/about", include_in_schema=False)
     async def about_page() -> FileResponse:
+        return _react_spa_index()
+
+    @app.get("/about/questionnaire", include_in_schema=False)
+    async def about_questionnaire_page() -> FileResponse:
         return _react_spa_index()
 
     @app.get("/marketplace", include_in_schema=False)
