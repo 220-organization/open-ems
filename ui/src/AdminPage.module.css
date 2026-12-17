@@ -187,6 +187,49 @@ a.logout {
   grid-column: 1 / -1;
 }
 
+.payloadBox {
+  padding: 0.85rem 1rem;
+  background: #f3f7f4;
+  border: 1px solid #c9d5ce;
+  border-radius: 10px;
+}
+
+.payloadTitle {
+  margin: 0 0 0.65rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #24352c;
+}
+
+.payloadList {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.payloadRow {
+  display: grid;
+  grid-template-columns: minmax(8rem, 14rem) 1fr;
+  gap: 0.5rem 1rem;
+  align-items: start;
+}
+
+.payloadRow dt {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #4a5c52;
+  font-weight: 600;
+}
+
+.payloadRow dd {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #1a2a22;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .tableWrap {
   overflow-x: auto;
   border: 1px solid #c9d5ce;
@@ -573,5 +616,10 @@ a.logout {
 
   .form {
     grid-template-columns: 1fr;
+  }
+
+  .payloadRow {
+    grid-template-columns: 1fr;
+    gap: 0.15rem;
   }
 }

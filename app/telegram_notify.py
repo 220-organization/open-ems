@@ -127,23 +127,50 @@ def format_about_roi_request_message(
     comment: Optional[str] = None,
     page_url: Optional[str] = None,
     requested_at: Optional[datetime] = None,
+    source: Optional[str] = None,
+    questionnaire: Optional[dict] = None,
 ) -> str:
-    """Ukrainian HTML alert for an /about ROI calculation request."""
+    """Ukrainian HTML alert for an /about ROI or EMS questionnaire request."""
     kyiv = ZoneInfo("Europe/Kyiv")
     when = requested_at.astimezone(kyiv) if requested_at else datetime.now(tz=kyiv)
     time_str = when.strftime("%d.%m.%Y, %H:%M:%S")
+    is_q = (source or "").strip() == "about_questionnaire" or bool(questionnaire)
     lines = [
-        "<b>Заявка на розрахунок ROI (сторінка /about).</b>",
+        (
+            "<b>Анкета впровадження 220 EMS (сторінка /about/questionnaire).</b>"
+            if is_q
+            else "<b>Заявка на розрахунок ROI (сторінка /about).</b>"
+        ),
         "",
         f"Ім'я: {html.escape((name or '').strip() or '—')}",
         f"Телефон: {html.escape((phone or '').strip() or '—')}",
     ]
     if (company or "").strip():
         lines.append(f"Компанія: {html.escape(company.strip())}")
-    if (comment or "").strip():
-        lines.append(f"Коментар: {html.escape(comment.strip())}")
+    if isinstance(questionnaire, dict) and questionnaire:
+        lines.append("")
+        lines.append("<b>Відповіді анкети:</b>")
+        for _key, row in list(questionnaire.items())[:40]:
+            if not isinstance(row, dict):
+                continue
+            label = html.escape(str(row.get("label") or _key).strip() or "—")
+            raw_val = row.get("value")
+            if isinstance(raw_val, list):
+                val = ", ".join(str(x) for x in raw_val if str(x).strip())
+            else:
+                val = str(raw_val or "").strip()
+            if not val:
+                continue
+            if len(val) > 400:
+                val = val[:397] + "…"
+            lines.append(f"• {label}: {html.escape(val)}")
+    elif (comment or "").strip():
+        comment_text = comment.strip()
+        if len(comment_text) > 3500:
+            comment_text = comment_text[:3497] + "…"
+        lines.append(f"Коментар: {html.escape(comment_text)}")
     lines.append(f"Час заявки: {html.escape(time_str)}")
-    lines.extend(["", "#РозрахунокROI"])
+    lines.extend(["", "#АнкетаEMS" if is_q else "#РозрахунокROI"])
     raw_url = (page_url or "").strip()
     if raw_url.startswith("http://") or raw_url.startswith("https://"):
         lines.append(raw_url)

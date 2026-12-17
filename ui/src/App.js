@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { trackPageView } from "./analytics";
 import LandingPage from "./LandingPage";
+import QuestionnairePage from "./QuestionnairePage";
 import EvTvPage from "./EvTvPage";
 import EvSoundPage from "./EvSoundPage";
 import LocationMarketplacePage from "./LocationMarketplacePage";
@@ -99,6 +100,8 @@ export default function App() {
       <div className="app-root-layout__main">
         {page === "landing" ? (
           <LandingPage {...i18n} />
+        ) : page === "questionnaire" ? (
+          <QuestionnairePage {...i18n} />
         ) : page === "evTv" ? (
           <EvTvPage {...i18n} />
         ) : page === "evSound" ? (

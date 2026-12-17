@@ -2,6 +2,7 @@
 export const OPEN_EMS_ROUTES = {
   power: "/",
   landing: "/about",
+  questionnaire: "/about/questionnaire",
   evTv: "/ev-tv",
   evSound: "/ev-sound",
   marketplace: "/marketplace",
@@ -51,6 +52,7 @@ export function redirectLegacyDamChartPath() {
 
 export function normalizeOpenEmsPathname(pathname) {
   const p = (pathname || "/").replace(/\/$/, "") || "/";
+  if (p === OPEN_EMS_ROUTES.questionnaire) return OPEN_EMS_ROUTES.questionnaire;
   if (p === OPEN_EMS_ROUTES.landing) return OPEN_EMS_ROUTES.landing;
   if (p === OPEN_EMS_ROUTES.evTv) return OPEN_EMS_ROUTES.evTv;
   if (p === OPEN_EMS_ROUTES.evSound) return OPEN_EMS_ROUTES.evSound;
@@ -74,6 +76,7 @@ export function normalizeOpenEmsPathname(pathname) {
 
 export function resolveOpenEmsPage(pathname) {
   const path = normalizeOpenEmsPathname(pathname);
+  if (path === OPEN_EMS_ROUTES.questionnaire) return "questionnaire";
   if (path === OPEN_EMS_ROUTES.landing) return "landing";
   if (path === OPEN_EMS_ROUTES.evTv) return "evTv";
   if (path === OPEN_EMS_ROUTES.evSound) return "evSound";

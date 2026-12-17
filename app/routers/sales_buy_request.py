@@ -87,10 +87,12 @@ class AboutRoiRequestBody(BaseModel):
     name: str = Field(..., min_length=1, max_length=200)
     phone: str = Field(..., min_length=5, max_length=40)
     company: Optional[str] = Field(None, max_length=200)
-    comment: Optional[str] = Field(None, max_length=2000)
+    comment: Optional[str] = Field(None, max_length=8000)
     page_url: Optional[str] = Field(None, max_length=2000)
     # Honeypot — bots fill this; humans leave it empty.
     website: Optional[str] = Field(None, max_length=200)
+    source: Optional[str] = Field(None, max_length=64)
+    questionnaire: Optional[dict[str, Any]] = None
 
 
 class AboutRoiRequestResponse(BaseModel):
@@ -111,10 +113,13 @@ async def create_about_roi_request(
     company = (payload.company or "").strip() or None
     comment = (payload.comment or "").strip() or None
     page_url = (payload.page_url or "").strip() or None
+    source = (payload.source or "").strip() or "about"
+    questionnaire = payload.questionnaire if isinstance(payload.questionnaire, dict) else None
     if len(name) < 1 or len(phone) < 5:
         raise HTTPException(status_code=400, detail="name and phone are required")
 
-    title_bits = ["Розрахунок ROI"]
+    is_questionnaire = source == "about_questionnaire" or bool(questionnaire)
+    title_bits = ["Анкета 220 EMS" if is_questionnaire else "Розрахунок ROI"]
     if company:
         title_bits.append(company)
     title = " · ".join(title_bits)
@@ -125,8 +130,17 @@ async def create_about_roi_request(
         company=company,
         comment=comment,
         page_url=page_url,
+        source=source,
+        questionnaire=questionnaire,
     )
     notified = await send_telegram_message(msg)
+    store_payload: dict[str, Any] = {
+        "company": company,
+        "comment": comment,
+        "source": source,
+    }
+    if questionnaire:
+        store_payload["questionnaire"] = questionnaire
     row = await save_sales_buy_request(
         db,
         kind=KIND_BESS,
@@ -134,17 +148,19 @@ async def create_about_roi_request(
         phone=phone,
         title=title,
         status="requested",
-        page_url=page_url or "https://220-km.com:9220/about",
-        payload={
-            "company": company,
-            "comment": comment,
-            "source": "about",
-        },
+        page_url=page_url
+        or (
+            "https://220-km.com:9220/about/questionnaire"
+            if is_questionnaire
+            else "https://220-km.com:9220/about"
+        ),
+        payload=store_payload,
     )
     if not notified and row is None:
         raise HTTPException(status_code=502, detail="Unable to save request")
     logger.info(
-        "About ROI request name=%s company=%s notified=%s stored=%s",
+        "About request source=%s name=%s company=%s notified=%s stored=%s",
+        source,
         name,
         company,
         notified,
