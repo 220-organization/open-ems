@@ -13,6 +13,8 @@ const config = {
     allowNavigation: isIos ? ['220-km.com', '220-km-preprod.com'] : ['220-km.com'],
   },
   ios: {
+    // EMS pages scroll the document. DriverSiteScrollPolicy turns the WKWebView
+    // scroller off while 220-km.com is open, matching the 220-km iOS app.
     contentInset: 'automatic',
     allowsLinkPreview: false,
     scrollEnabled: true,
