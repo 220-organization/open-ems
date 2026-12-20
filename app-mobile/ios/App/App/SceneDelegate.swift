@@ -10,6 +10,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = UIStoryboard(name: "Main", bundle: nil).instantiateInitialViewController()
         self.window = window
         window.makeKeyAndVisible()
+        DriverSiteScrollPolicy.shared.start(in: window)
 
         if let url = connectionOptions.urlContexts.first?.url {
             _ = ApplicationDelegateProxy.shared.application(UIApplication.shared, open: url, options: [:])
@@ -26,5 +27,9 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
         _ = ApplicationDelegateProxy.shared.application(UIApplication.shared, continue: userActivity, restorationHandler: { _ in })
+    }
+
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        DriverSiteScrollPolicy.shared.start(in: window)
     }
 }
