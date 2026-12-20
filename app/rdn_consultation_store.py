@@ -7,10 +7,11 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import RdnConsultation
+from app.rdn_consultation_slots import occupied_slot_ids
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +104,18 @@ async def update_consultation_status(
     except Exception:
         logger.exception("Failed to update RDN consultation status")
         await _rollback(db)
+
+
+async def list_paid_slot_ids(db: AsyncSession) -> set[str]:
+    """Slot ids already taken by a SUCCESS consultation payment."""
+    result = await db.execute(
+        select(
+            RdnConsultation.status,
+            RdnConsultation.slot_id,
+            RdnConsultation.slot_label,
+        ).where(func.upper(RdnConsultation.status) == "SUCCESS")
+    )
+    return occupied_slot_ids(result.all())
 
 
 async def list_consultations(db: AsyncSession, *, limit: int = 200) -> list[dict[str, Any]]:

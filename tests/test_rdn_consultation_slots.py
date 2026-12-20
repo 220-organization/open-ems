@@ -1,4 +1,4 @@
-"""RDN consultation calendar slots (3 windows / day, next week only, 20% busy)."""
+"""RDN consultation calendar slots (3 windows / day, next week only, paid = busy)."""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ from app.rdn_consultation_slots import (
     WINDOWS,
     list_consultation_days,
     next_week_monday,
+    normalize_slot_id,
+    occupied_slot_ids,
     require_available_slot,
     slot_label_uk,
 )
@@ -80,6 +82,37 @@ class TestRdnConsultationSlots(unittest.TestCase):
 
     def test_slot_label_uk(self) -> None:
         self.assertEqual(slot_label_uk("2026-09-21T14:00"), "21.09.2026, 14:00")
+
+    def test_paid_slot_is_busy(self) -> None:
+        now = datetime(2026, 12, 20, 17, 0, tzinfo=KYIV)
+        days = list_consultation_days(now)
+        free = next(
+            w
+            for d in days
+            for w in d["windows"]
+            if w["available"] and w["id"].endswith("T18:00")
+        )
+        occupied = occupied_slot_ids(
+            [
+                ("SUCCESS", free["id"], slot_label_uk(free["id"])),
+                ("created", "2026-12-21T10:00", "21.12.2026, 10:00"),
+                ("requested", None, "21.12.2026, 10:00"),
+            ]
+        )
+        self.assertEqual(occupied, {free["id"]})
+        paid_days = list_consultation_days(now, occupied_ids=occupied)
+        paid = next(
+            w for d in paid_days for w in d["windows"] if w["id"] == free["id"]
+        )
+        self.assertTrue(paid["busy"])
+        self.assertFalse(paid["available"])
+        with self.assertRaises(ValueError):
+            require_available_slot(free["id"], now, occupied_ids=occupied)
+
+    def test_normalize_slot_id_from_label(self) -> None:
+        self.assertEqual(normalize_slot_id("21.12.2026, 18:00"), "2026-12-21T18:00")
+        self.assertEqual(normalize_slot_id("2026-12-21T18:00"), "2026-12-21T18:00")
+        self.assertIsNone(normalize_slot_id("21.12.2026"))
 
 
 if __name__ == "__main__":

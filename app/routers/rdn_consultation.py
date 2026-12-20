@@ -28,6 +28,7 @@ from app.rdn_consultation_store import (
     create_consultation_admin,
     delete_consultation_admin,
     list_consultations,
+    list_paid_slot_ids,
     save_consultation,
     update_consultation_admin,
     update_consultation_status,
@@ -115,12 +116,13 @@ def _require_description(raw: Optional[str]) -> str:
     return text
 
 
-def _require_slot(slot_id: Optional[str]) -> tuple[str, str]:
+async def _require_slot(db: AsyncSession, slot_id: Optional[str]) -> tuple[str, str]:
     raw = (slot_id or "").strip()
     if not raw:
         raise HTTPException(status_code=400, detail="Choose a consultation date and time")
     try:
-        window = require_available_slot(raw)
+        occupied = await list_paid_slot_ids(db)
+        window = require_available_slot(raw, occupied_ids=occupied)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     sid = str(window["id"])
@@ -314,7 +316,7 @@ async def create_pay(
             status_code=400,
             detail=f"amount_uah must be between {MIN_AMOUNT_UAH} and {MAX_AMOUNT_UAH}",
         )
-    slot_id, slot_label = _require_slot(payload.slot_id)
+    slot_id, slot_label = await _require_slot(db, payload.slot_id)
     description = _require_description(payload.description)
     payment_id = str(uuid.uuid4())
     redirect_url = with_query(payload.redirect_url, rdnConsultPayment=payment_id)
@@ -486,7 +488,7 @@ async def create_test_pay(
             status_code=400,
             detail=f"amount_uah must be between {MIN_AMOUNT_UAH} and {MAX_AMOUNT_UAH}",
         )
-    slot_id, slot_label = _require_slot(payload.slot_id)
+    slot_id, slot_label = await _require_slot(db, payload.slot_id)
     description = _require_description(payload.description)
     payment_id = str(uuid.uuid4())
     invoice_id = f"local-test-{payment_id}"
@@ -529,9 +531,10 @@ class CallbackResponse(BaseModel):
 
 
 @router.get("/slots")
-async def get_consultation_slots() -> dict[str, Any]:
-    """From next Kyiv week × 3 windows/day; ~20% of future slots are emulated busy."""
-    days = list_consultation_days()
+async def get_consultation_slots(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+    """From next Kyiv week × 3 windows/day; paid SUCCESS slots and ~20% others are busy."""
+    occupied = await list_paid_slot_ids(db)
+    days = list_consultation_days(occupied_ids=occupied)
     return {"ok": True, "days": days}
 
 
@@ -545,7 +548,7 @@ async def create_callback(
     phone = payload.phone.strip()
     if len(name) < 1 or len(phone) < 5:
         raise HTTPException(status_code=400, detail="name and phone are required")
-    _slot_id, slot_label = _require_slot(payload.slot_id)
+    _slot_id, slot_label = await _require_slot(db, payload.slot_id)
     msg = format_rdn_consultation_callback_message(name=name, phone=phone, slot_label=slot_label)
     notified = await send_telegram_message(msg)
     if not notified:
