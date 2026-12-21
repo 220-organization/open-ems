@@ -168,6 +168,10 @@ export default function BuyHomeChargerPage({ t, locale }) {
   const [facets, setFacets] = useState(null);
 
   const initialUrl = useMemo(() => readCatalogFromUrl(), []);
+  useEffect(() => {
+    if ((initialUrl.brand || "").trim().toUpperCase() !== "TELTONIKA") return;
+    window.location.replace("/buy-commercial-charger?brand=teltonika");
+  }, [initialUrl.brand]);
   const [power, setPower] = useState(initialUrl.power || "");
   const [connector, setConnector] = useState(initialUrl.connector || "");
   const [phases, setPhases] = useState(initialUrl.phases || "");

@@ -1,4 +1,4 @@
-"""Commercial EV chargers catalog — EDS, UGV, E-port, Infi Power, Eltis, Grasen, and Octa."""
+"""Commercial EV chargers catalog — EDS, UGV, E-port, Infi Power, Eltis, Grasen, Octa, and TELTONIKA."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from fastapi import APIRouter, HTTPException
 
 from app import settings
 from app.nbu_fx_service import fetch_usd_uah_rate_for_date
+from app.routers.home_chargers import parse_prom_csv
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +35,9 @@ _INFI_CSV = Path(__file__).resolve().parents[1] / "data" / "infi_commercial_char
 _ELTIS_CSV = Path(__file__).resolve().parents[1] / "data" / "eltis_commercial_chargers.csv"
 _GRASEN_CSV = Path(__file__).resolve().parents[1] / "data" / "grasen_commercial_chargers.csv"
 _OCTA_CSV = Path(__file__).resolve().parents[1] / "data" / "octa_commercial_chargers.csv"
+_TELTONIKA_CSV = Path(__file__).resolve().parents[1] / "data" / "teltonika_commercial_chargers.csv"
 _OCTA_CATALOG_URL = "https://www.octa.energy/en/commercial-stations/"
+_TELTONIKA_CATALOG_URL = "https://www.teltonika-energy.com"
 _GRASEN_STATION_URL = "https://220-km.com/startMany?ports=629%2C636"
 _CATALOG_URL = "https://eds-chargers.com/en/products/"
 _UGV_CATALOG_URL = "https://ugv.ua"
@@ -144,6 +147,7 @@ _BRAND_ORDER = {
     "Infi Power": 4,
     "Grasen": 5,
     "Octa": 6,
+    "TELTONIKA": 7,
 }
 
 # Infi Power IDS via Grid Energy: 36-month warranty, shipment in 35 days.
@@ -1040,6 +1044,124 @@ def _load_octa_csv() -> str:
     return _OCTA_CSV.read_text(encoding="utf-8-sig")
 
 
+def _load_teltonika_csv() -> str:
+    if not _TELTONIKA_CSV.is_file():
+        raise FileNotFoundError(str(_TELTONIKA_CSV))
+    return _TELTONIKA_CSV.read_text(encoding="utf-8-sig")
+
+
+def _teltonika_sku_from_home(product: dict[str, Any]) -> str:
+    title = (product.get("title") or "").lower()
+    cable = str(product.get("cable_cm") or "").strip()
+    if cable or "кабел" in title or "cable" in title:
+        return "TELTONIKA-EVC2-22-CABLE"
+    return "TELTONIKA-EVC2-22-SOCKET"
+
+
+def _teltonika_title_for_sku(sku: str, fallback: str) -> str:
+    if sku == "TELTONIKA-EVC2-22-CABLE":
+        return "TELTONIKA EVC 2 · Type 2 cable 22 kW"
+    if sku == "TELTONIKA-EVC2-22-SOCKET":
+        return "TELTONIKA EVC 2 · Type 2 socket 22 kW"
+    return fallback or sku
+
+
+def parse_teltonika_csv(csv_text: str) -> dict[str, Any]:
+    """Parse the TELTONIKA EVC 2 commercial snapshot (UAH list prices)."""
+    reader = csv.DictReader(io.StringIO(csv_text or ""))
+    products: list[dict[str, Any]] = []
+    for row in reader:
+        sku = (row.get("sku") or "").strip()
+        if not sku:
+            continue
+        power_kw = _parse_number(row.get("power_kw"))
+        price = _parse_number(row.get("price_uah"))
+        connectors = _connectors_from_csv(row.get("connectors") or "")
+        title = (row.get("title") or "").strip() or sku
+        products.append(
+            {
+                "id": sku,
+                "sku": sku,
+                "title": title,
+                "brand": "TELTONIKA",
+                "series": (row.get("series") or "").strip() or "EVC 2",
+                "family": "TELTONIKA22",
+                "form": (row.get("form") or "single").strip() or "single",
+                "config": (row.get("config") or "").strip() or "1 AC",
+                "power_kw": power_kw,
+                "power_bucket": _power_bucket(power_kw, "EVC 2"),
+                "connectors": connectors,
+                "ports": None,
+                "cooling": None,
+                "warranty_years": None,
+                "warranty_downtime": None,
+                "dedicated_manager": None,
+                "lead_time": None,
+                "price": price,
+                "currency": "UAH",
+                "image": (row.get("image") or "").strip(),
+                "link": (row.get("link") or "").strip() or _TELTONIKA_CATALOG_URL,
+            }
+        )
+    products.sort(key=lambda p: (p["price"] is None, p["price"] or 0.0, p["title"]))
+    return {
+        "source": "teltonika-energy.com",
+        "count": len(products),
+        "products": products,
+        "notes": [],
+        "facets": _build_facets(products),
+    }
+
+
+def teltonika_payload_from_home_products(products: list[dict[str, Any]]) -> dict[str, Any]:
+    """Map Sparks TELTONIKA home-catalog rows onto the commercial product shape."""
+    mapped: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for product in products:
+        if (product.get("brand") or "").strip().upper() != "TELTONIKA":
+            continue
+        if (product.get("kind") or "charger") != "charger":
+            continue
+        sku = _teltonika_sku_from_home(product)
+        if sku in seen:
+            continue
+        seen.add(sku)
+        power_kw = product.get("power_kw")
+        mapped.append(
+            {
+                "id": sku,
+                "sku": sku,
+                "title": _teltonika_title_for_sku(sku, product.get("title") or sku),
+                "brand": "TELTONIKA",
+                "series": "EVC 2",
+                "family": "TELTONIKA22",
+                "form": "single",
+                "config": "1 AC",
+                "power_kw": power_kw,
+                "power_bucket": _power_bucket(power_kw, "EVC 2"),
+                "connectors": list(product.get("connectors") or ["Type 2"]),
+                "ports": None,
+                "cooling": None,
+                "warranty_years": None,
+                "warranty_downtime": None,
+                "dedicated_manager": None,
+                "lead_time": None,
+                "price": product.get("price"),
+                "currency": (product.get("currency") or "UAH").upper(),
+                "image": product.get("image") or "",
+                "link": product.get("link") or _TELTONIKA_CATALOG_URL,
+            }
+        )
+    mapped.sort(key=lambda p: (p["price"] is None, p["price"] or 0.0, p["title"]))
+    return {
+        "source": "sparkschargers.com.ua",
+        "count": len(mapped),
+        "products": mapped,
+        "notes": [],
+        "facets": _build_facets(mapped),
+    }
+
+
 def _merge_catalog(*parts: dict[str, Any]) -> dict[str, Any]:
     products: list[dict[str, Any]] = []
     notes: list[str] = []
@@ -1091,7 +1213,7 @@ def eport_prices_to_usd(
 
 @router.get("")
 async def list_commercial_chargers(refresh: bool = False) -> dict[str, Any]:
-    """Return EDS, UGV, E-port, Infi Power, Eltis, Grasen, and Octa commercial chargers."""
+    """Return EDS, UGV, E-port, Infi Power, Eltis, Grasen, Octa, and TELTONIKA commercial chargers."""
     ttl = max(60, int(settings.COMMERCIAL_CHARGERS_CACHE_TTL_SEC))
     now = time.time()
     if (
@@ -1209,6 +1331,34 @@ async def list_commercial_chargers(refresh: bool = False) -> dict[str, Any]:
             "facets": {},
         }
 
+    teltonika_payload = {
+        "source": "teltonika-energy.com",
+        "count": 0,
+        "products": [],
+        "notes": [],
+        "facets": {},
+    }
+    home_sheet_url = (settings.HOME_CHARGERS_FEED_URL or "").strip()
+    if home_sheet_url:
+        try:
+            sparks_csv = await _fetch_csv(home_sheet_url)
+            live = teltonika_payload_from_home_products(
+                parse_prom_csv(sparks_csv).get("products") or []
+            )
+            if live["count"]:
+                teltonika_payload = live
+        except Exception as exc:
+            logger.warning("TELTONIKA live Sparks feed failed, using snapshot: %s", exc)
+    if not teltonika_payload["count"]:
+        try:
+            teltonika_payload = parse_teltonika_csv(_load_teltonika_csv())
+        except (OSError, csv.Error, ValueError) as exc:
+            logger.warning("TELTONIKA commercial chargers snapshot missing/invalid: %s", exc)
+    if usd_uah:
+        teltonika_payload = eport_prices_to_usd(teltonika_payload, usd_uah)
+    else:
+        logger.warning("TELTONIKA prices left in UAH — NBU USD rate unavailable")
+
     payload = _merge_catalog(
         eltis_payload,
         eds_payload,
@@ -1217,6 +1367,7 @@ async def list_commercial_chargers(refresh: bool = False) -> dict[str, Any]:
         infi_payload,
         grasen_payload,
         octa_payload,
+        teltonika_payload,
     )
     payload["cached"] = False
     payload["cache_ttl_sec"] = ttl

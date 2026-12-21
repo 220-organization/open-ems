@@ -6,6 +6,7 @@ from pathlib import Path
 
 from app.routers.home_chargers import (
     _merge_home_catalog,
+    drop_business_catalog_brands,
     eport_lead_time,
     parse_eport_home_csv,
     parse_prom_csv,
@@ -17,12 +18,13 @@ SAMPLE = """\
 ,Переходник Type 2 на Type 1,Перехідник Type 2 на Type 1,adapter,adapter,r,1600,UAH,https://example.com/b.jpg,+,2,Besen,Китай,https://sparkschargers.com.ua/ua/p2,Потужність,кВт,7,Кількість фаз,,1,Тип роз'ємів,,Type 2 на Type 1
 ,Зарядный кабель Type 2,Зарядний кабель для електромобіля 7.4 кВт TYPE 2,cable,cable,r,6300,UAH,https://example.com/c.jpg,+,3,SPARKS CHARGERS,Польща,https://sparkschargers.com.ua/ua/p3,Потужність,кВт,7.4,Кількість фаз,,1,Тип роз'ємів,,Type 2
 ,Зарядка Tesla USA,Зарядний пристрій SPARKS Tesla USA (набір зарядний + адаптер) 3.7 кВт,kit,kit,r,320,USD,https://example.com/d.jpg,+,4,SPARKS CHARGERS,Польща,https://sparkschargers.com.ua/ua/p4,Потужність,,"3,7 кВт",Кількість фаз,,1,Тип роз'ємів,,Tesla USA
+,TELTONIKA 22kW,Зарядна станція стаціонарна TELTONIKA 22 кВт розетка Type 2,wallbox,wallbox,r,41900,UAH,https://example.com/e.jpg,+,5,TELTONIKA,Литва,https://sparkschargers.com.ua/ua/p5,Потужність,кВт,22,Кількість фаз,,3,Тип роз'ємів,,Type 2
 """
 
 
 def test_parse_prom_csv_keeps_chargers_adapters_and_cables():
     payload = parse_prom_csv(SAMPLE)
-    assert payload["count"] == 4
+    assert payload["count"] == 5
     by_id = {p["id"]: p for p in payload["products"]}
 
     wallbox = by_id["1"]
@@ -57,6 +59,18 @@ def test_parse_prom_csv_keeps_chargers_adapters_and_cables():
     assert kit["power_kw"] == 3.7
     assert kit["power_bucket"] == "upto4"
     assert kit["currency"] == "USD"
+
+    teltonika = by_id["5"]
+    assert teltonika["brand"] == "TELTONIKA"
+    assert teltonika["kind"] == "charger"
+
+
+def test_home_catalog_drops_teltonika_business_brand():
+    payload = drop_business_catalog_brands(parse_prom_csv(SAMPLE))
+    brands = {p["brand"] for p in payload["products"]}
+    assert "TELTONIKA" not in brands
+    assert payload["count"] == 4
+    assert "TELTONIKA" not in payload["facets"]["brands"]
 
 
 def test_bundled_snapshot_includes_adapters_and_cables():
@@ -122,8 +136,9 @@ def test_merge_sparks_and_eport_home():
     path = Path(__file__).resolve().parents[1] / "app" / "data" / "eport_home_chargers.csv"
     eport = parse_eport_home_csv(path.read_text(encoding="utf-8-sig"))
     merged = _merge_home_catalog(sparks, eport)
-    assert merged["count"] == sparks["count"] + eport["count"]
+    assert merged["count"] == sparks["count"] - 1 + eport["count"]
     brands = merged["facets"]["brands"]
+    assert "TELTONIKA" not in brands
     assert "Wallbox" in brands
     assert "Besen" in brands
     assert "SPARKS CHARGERS" in brands

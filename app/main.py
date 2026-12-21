@@ -561,7 +561,13 @@ if settings.OPEN_EMS_SERVE_SPA:
         return _react_spa_index()
 
     @app.get("/buy-home-charger", include_in_schema=False)
-    async def buy_home_charger_page() -> FileResponse:
+    async def buy_home_charger_page(request: Request):
+        brand = (request.query_params.get("brand") or "").strip()
+        if brand.upper() == "TELTONIKA":
+            return RedirectResponse(
+                url="/buy-commercial-charger?brand=teltonika",
+                status_code=301,
+            )
         return _react_spa_index()
 
     @app.get("/buy-commercial-charger", include_in_schema=False)

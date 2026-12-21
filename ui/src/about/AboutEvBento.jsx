@@ -1,10 +1,9 @@
-import { aboutImg, EV_TILES } from "./aboutData";
+import { EV_TILES } from "./aboutData";
 import { AboutIcon } from "./AboutIcons";
 
 const B2B_BILLING_HREF = "https://220-km.com/b2b";
 
 export default function AboutEvBento({ t }) {
-  const img = aboutImg("ev-charger");
   return (
     <section id="about-ev" className="about-section about-section--black">
       <div className="about-wrap">
@@ -13,14 +12,15 @@ export default function AboutEvBento({ t }) {
         <div className="about-bento">
           <figure className="about-bento__media">
             <img
-              src={img.src}
-              srcSet={img.srcSet}
-              sizes="(max-width: 720px) 100vw, 560px"
+              className="about-bento__image"
+              src={`${process.env.PUBLIC_URL || ""}/static/about/ev-charger-battery.png`}
               alt={t("aboutEvImageAlt")}
               width={560}
               height={420}
               loading="lazy"
             />
+            <img className="about-bento__logo" src={`${process.env.PUBLIC_URL || ""}/static/220-km-wordmark.svg`} alt="" aria-hidden="true" />
+            <img className="about-bento__battery-logo" src={`${process.env.PUBLIC_URL || ""}/static/220-ems-wordmark.svg`} alt="" aria-hidden="true" />
           </figure>
           <div className="about-bento__tiles">
             {EV_TILES.map((tile) => (

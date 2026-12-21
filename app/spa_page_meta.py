@@ -9,7 +9,7 @@ from typing import Any
 _SITE = "https://220-km.com:9220"
 _OG_IMAGE = f"{_SITE}/static/commercial-chargers-og.png"
 # Keep in sync with ui/src/seoContent.js COMMERCIAL_CATALOG_BRANDS.
-COMMERCIAL_CATALOG_BRANDS = ("eltis", "eds", "ugv", "infi", "grasen", "octa")
+COMMERCIAL_CATALOG_BRANDS = ("eltis", "eds", "ugv", "infi", "grasen", "octa", "teltonika")
 
 
 def commercial_catalog_query() -> str:
@@ -27,13 +27,13 @@ COMMERCIAL_CHARGER_META: dict[str, dict[str, str]] = {
     "uk": {
         "title": "Комерційні зарядні станції — купити DC 40–960 кВт | OCPP | 220-km.com",
         "description": (
-            "Купити комерційні зарядні станції: Eltis, EDS, UGV, Infi Power, Grasen, Octa. "
-            "Готель і ЖК — AC Octa 7–22 кВт, ТРЦ — DC від 40 кВт, траса — DC від 160 кВт. "
+            "Купити комерційні зарядні станції: Eltis, EDS, UGV, Infi Power, Grasen, Octa, TELTONIKA. "
+            "Готель і ЖК — AC Octa / TELTONIKA 7–22 кВт, ТРЦ — DC від 40 кВт, траса — DC від 160 кВт. "
             "OCPP, монтаж під ключ, оплата по QR. sales@220-km.com."
         ),
         "keywords": (
             "комерційні зарядні станції, купити DC зарядку, OCPP зарядна станція, "
-            "Octa Smart Wall, Eltis, EDS Chargers, UGV Chargers, Infi Power, Grasen, "
+            "Octa Smart Wall, TELTONIKA, Eltis, EDS Chargers, UGV Chargers, Infi Power, Grasen, "
             "зарядка для готелю, зарядний хаб на трасі, 220-km.com"
         ),
         "og_title": "Комерційні зарядні станції для бізнесу",
@@ -44,13 +44,13 @@ COMMERCIAL_CHARGER_META: dict[str, dict[str, str]] = {
     "en": {
         "title": "Commercial EV chargers — buy DC 40–960 kW | OCPP | 220-km.com",
         "description": (
-            "Buy commercial EV chargers: Eltis, EDS, UGV, Infi Power, Grasen, Octa. "
-            "Hotel and residential — AC Octa 7–22 kW, mall — DC from 40 kW, highway — DC from 160 kW. "
+            "Buy commercial EV chargers: Eltis, EDS, UGV, Infi Power, Grasen, Octa, TELTONIKA. "
+            "Hotel and residential — AC Octa / TELTONIKA 7–22 kW, mall — DC from 40 kW, highway — DC from 160 kW. "
             "OCPP, turnkey install, QR payment. sales@220-km.com."
         ),
         "keywords": (
             "commercial EV chargers, buy DC charger, OCPP charging station, "
-            "Octa Smart Wall, Eltis, EDS Chargers, UGV Chargers, Infi Power, Grasen, "
+            "Octa Smart Wall, TELTONIKA, Eltis, EDS Chargers, UGV Chargers, Infi Power, Grasen, "
             "hotel EV charging, highway charging hub, 220-km.com"
         ),
         "og_title": "Commercial EV chargers for business",
@@ -61,13 +61,13 @@ COMMERCIAL_CHARGER_META: dict[str, dict[str, str]] = {
     "es": {
         "title": "Cargadores comerciales EV — comprar DC 40–960 kW | OCPP | 220-km.com",
         "description": (
-            "Compre cargadores comerciales EV: Eltis, EDS, UGV, Infi Power, Grasen, Octa. "
-            "Hotel y residencial — AC Octa 7–22 kW, centro comercial — DC desde 40 kW, "
+            "Compre cargadores comerciales EV: Eltis, EDS, UGV, Infi Power, Grasen, Octa, TELTONIKA. "
+            "Hotel y residencial — AC Octa / TELTONIKA 7–22 kW, centro comercial — DC desde 40 kW, "
             "autopista — DC desde 160 kW. OCPP, llave en mano, pago QR. sales@220-km.com."
         ),
         "keywords": (
             "cargadores comerciales EV, comprar cargador DC, estación OCPP, "
-            "Octa Smart Wall, Eltis, EDS Chargers, UGV Chargers, Infi Power, Grasen, "
+            "Octa Smart Wall, TELTONIKA, Eltis, EDS Chargers, UGV Chargers, Infi Power, Grasen, "
             "carga en hotel, hub en autopista, 220-km.com"
         ),
         "og_title": "Cargadores comerciales EV para empresas",

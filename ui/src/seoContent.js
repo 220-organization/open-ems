@@ -6,7 +6,7 @@
 export const OPEN_EMS_SITE_URL = 'https://220-km.com:9220';
 
 /** Default commercial catalog (every brand except E-port). Keep in sync with app/spa_page_meta.py. */
-export const COMMERCIAL_CATALOG_BRANDS = ['eltis', 'eds', 'ugv', 'infi', 'grasen', 'octa'];
+export const COMMERCIAL_CATALOG_BRANDS = ['eltis', 'eds', 'ugv', 'infi', 'grasen', 'octa', 'teltonika'];
 
 export function commercialCatalogQuery() {
   return COMMERCIAL_CATALOG_BRANDS.map((id) => `brand=${encodeURIComponent(id)}`).join('&');
