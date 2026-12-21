@@ -92,6 +92,7 @@ export default function AboutHero({ t, locale }) {
         </div>
         <figure className="about-hero__figure">
           <img
+            className="about-hero__cabinet"
             src={img.src}
             srcSet={img.srcSet}
             sizes="(max-width: 720px) 100vw, 720px"
@@ -99,6 +100,12 @@ export default function AboutHero({ t, locale }) {
             width={720}
             height={900}
             loading="eager"
+          />
+          <img
+            className="about-hero__cabinet-logo"
+            src={`${process.env.PUBLIC_URL || ""}/static/220-ems-wordmark.svg`}
+            alt=""
+            aria-hidden="true"
           />
         </figure>
         <div className="about-hero__stats">

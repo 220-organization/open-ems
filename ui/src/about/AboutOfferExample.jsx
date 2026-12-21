@@ -46,6 +46,7 @@ export default function AboutOfferExample({ t, locale }) {
                 {kit.recommended ? (
                   <span className="about-kit__badge">{t("aboutKitRecommended")}</span>
                 ) : null}
+                <div className={`about-kit__media about-kit__media--${kit.id}`}>
                 <img
                   src={img.src}
                   srcSet={img.srcSet}
@@ -55,6 +56,8 @@ export default function AboutOfferExample({ t, locale }) {
                   height={280}
                   loading="lazy"
                 />
+                <img className="about-kit__logo" src={`${process.env.PUBLIC_URL || ""}/static/220-ems-wordmark.svg`} alt="" aria-hidden="true" />
+                </div>
                 <h4>{t(kit.nameKey)}</h4>
                 <p className="about-kit__sub">{t(kit.subKey)}</p>
                 <dl className="about-kit__rows">
