@@ -42,6 +42,8 @@ _CHARGER_TITLE_RE = re.compile(
 )
 _KIND_ORDER = {"charger": 0, "adapter": 1, "cable": 2}
 _POWER_BUCKET_ORDER = {"upto4": 0, "7to8": 1, "11": 2, "22plus": 3}
+# TELTONIKA 22 kW wallboxes are sold on the commercial catalog.
+_BUSINESS_BRANDS = {"TELTONIKA"}
 
 
 def _to_csv_export_url(url: str) -> str:
@@ -470,16 +472,36 @@ def _load_eport_csv() -> str:
     return _EPORT_CSV.read_text(encoding="utf-8-sig")
 
 
+def is_business_catalog_brand(brand: Optional[str]) -> bool:
+    return (brand or "").strip().upper() in _BUSINESS_BRANDS
+
+
+def drop_business_catalog_brands(payload: dict[str, Any]) -> dict[str, Any]:
+    """Keep TELTONIKA and other business-only brands off the home catalog."""
+    products = [
+        p
+        for p in (payload.get("products") or [])
+        if not is_business_catalog_brand(p.get("brand"))
+    ]
+    out = dict(payload)
+    out["products"] = products
+    out["count"] = len(products)
+    out["facets"] = _build_facets(products)
+    return out
+
+
 def _merge_home_catalog(sparks: dict[str, Any], eport: dict[str, Any]) -> dict[str, Any]:
     products = list(sparks.get("products") or []) + list(eport.get("products") or [])
     products.sort(key=lambda p: (p["price"] is None, p["price"] or 0.0, p["title"]))
     sources = [s for s in (sparks.get("source"), eport.get("source")) if s]
-    return {
-        "source": "+".join(sources) if sources else "home-chargers",
-        "count": len(products),
-        "products": products,
-        "facets": _build_facets(products),
-    }
+    return drop_business_catalog_brands(
+        {
+            "source": "+".join(sources) if sources else "home-chargers",
+            "count": len(products),
+            "products": products,
+            "facets": _build_facets(products),
+        }
+    )
 
 
 @router.get("")

@@ -41,7 +41,7 @@ const LAYOUT_IDS = ["station", "station_dcdc", "split", "split_dcdc"];
 const WARRANTY_YEARS = ["1", "2", "3"];
 const DOWNTIME_IDS = ["48h", "5d", "10d"];
 const MANAGER_IDS = ["yes", "no"];
-const BRAND_IDS = ["eltis", "eds", "ugv", "eport", "infi", "grasen", "octa"];
+const BRAND_IDS = ["eltis", "eds", "ugv", "eport", "infi", "grasen", "octa", "teltonika"];
 const BRAND_LABEL = {
   eds: "EDS Chargers",
   ugv: "UGV Chargers",
@@ -50,6 +50,7 @@ const BRAND_LABEL = {
   eltis: "Eltis",
   grasen: "Grasen",
   octa: "Octa",
+  teltonika: "TELTONIKA",
 };
 
 function apiUrl(path) {
@@ -289,6 +290,7 @@ function brandFilterValue(item) {
   if (b.includes("e-port") || b.includes("eport")) return "eport";
   if (b.includes("grasen")) return "grasen";
   if (b.includes("octa")) return "octa";
+  if (b.includes("teltonika")) return "teltonika";
   if (b.includes("eds")) return "eds";
   return "";
 }

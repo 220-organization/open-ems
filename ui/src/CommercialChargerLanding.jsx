@@ -38,7 +38,7 @@ const SALES_PHONE_TEL = "+380982204411";
 const LOCATIONS_PATH = "/marketplace";
 
 const GUIDE_ITEMS = [
-  { id: "Stay", brands: ["octa"], power: "" },
+  { id: "Stay", brands: ["octa", "teltonika"], power: "" },
   { id: "Visit", brands: [], power: "" },
   { id: "Stop", brands: [], power: "40plus" },
   { id: "Hub", brands: [], power: "160plus" },

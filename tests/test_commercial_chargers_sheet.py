@@ -16,7 +16,9 @@ from app.routers.commercial_chargers import (
     parse_grasen_csv,
     parse_infi_csv,
     parse_octa_csv,
+    parse_teltonika_csv,
     parse_ugv_csv,
+    teltonika_payload_from_home_products,
 )
 
 SAMPLE = """\
@@ -167,7 +169,9 @@ def test_build_facets_mixed_brands():
     grasen = parse_grasen_csv(grasen_path.read_text(encoding="utf-8-sig"))
     octa_path = Path(__file__).resolve().parents[1] / "app" / "data" / "octa_commercial_chargers.csv"
     octa = parse_octa_csv(octa_path.read_text(encoding="utf-8-sig"))
-    merged = _merge_catalog(eds, ugv, eport, infi, eltis, grasen, octa)
+    teltonika_path = Path(__file__).resolve().parents[1] / "app" / "data" / "teltonika_commercial_chargers.csv"
+    teltonika = parse_teltonika_csv(teltonika_path.read_text(encoding="utf-8-sig"))
+    merged = _merge_catalog(eds, ugv, eport, infi, eltis, grasen, octa, teltonika)
     facets = _build_facets(merged["products"])
     assert facets["brands"] == [
         "Eltis",
@@ -177,6 +181,7 @@ def test_build_facets_mixed_brands():
         "Infi Power",
         "Grasen",
         "Octa",
+        "TELTONIKA",
     ]
     assert facets["layouts"] == ["station", "station_dcdc", "split", "split_dcdc"]
     assert facets["warranty_years"] == [1, 2, 3]
@@ -190,6 +195,7 @@ def test_build_facets_mixed_brands():
         + eltis["count"]
         + grasen["count"]
         + octa["count"]
+        + teltonika["count"]
     )
     assert any(p["brand"] == "UGV Chargers" for p in merged["products"])
     assert any(p["brand"] == "EDS Chargers" for p in merged["products"])
@@ -198,6 +204,7 @@ def test_build_facets_mixed_brands():
     assert any(p["brand"] == "Eltis" for p in merged["products"])
     assert any(p["brand"] == "Grasen" for p in merged["products"])
     assert any(p["brand"] == "Octa" for p in merged["products"])
+    assert any(p["brand"] == "TELTONIKA" for p in merged["products"])
     by_sku = {p["sku"]: p for p in merged["products"]}
     assert by_sku["GSCS240RY2-EG"]["link"] == "https://220-km.com/startMany?ports=629%2C636"
     assert by_sku["GSCS240RY2-EG"]["layout"] == "station"
@@ -445,3 +452,57 @@ def test_parse_octa_csv_snapshot():
         "Octa Smart Wall · Type 2 cable 22 kW + Type 1 cable 7 kW + Type 1 cable 7 kW"
     )
     assert payload["facets"]["brands"] == ["Octa"]
+
+
+def test_parse_teltonika_csv_snapshot():
+    path = Path(__file__).resolve().parents[1] / "app" / "data" / "teltonika_commercial_chargers.csv"
+    payload = parse_teltonika_csv(path.read_text(encoding="utf-8-sig"))
+    assert payload["count"] == 2
+    assert payload["source"] == "teltonika-energy.com"
+    by_sku = {p["sku"]: p for p in payload["products"]}
+    socket = by_sku["TELTONIKA-EVC2-22-SOCKET"]
+    assert socket["brand"] == "TELTONIKA"
+    assert socket["power_kw"] == 22.0
+    assert socket["power_bucket"] is None
+    assert socket["connectors"] == ["Type 2"]
+    assert socket["price"] == 41900.0
+    assert socket["currency"] == "UAH"
+    cable = by_sku["TELTONIKA-EVC2-22-CABLE"]
+    assert cable["price"] == 45900.0
+    assert catalog_layout(socket) == "station"
+
+
+def test_teltonika_payload_from_home_products_maps_socket_and_cable():
+    payload = teltonika_payload_from_home_products(
+        [
+            {
+                "brand": "TELTONIKA",
+                "kind": "charger",
+                "title": "Зарядна станція стаціонарна TELTONIKA 22 кВт розетка Type 2",
+                "price": 41900.0,
+                "currency": "UAH",
+                "power_kw": 22.0,
+                "connectors": ["Type 2"],
+                "cable_cm": None,
+                "image": "https://example.com/socket.jpg",
+                "link": "https://example.com/socket",
+            },
+            {
+                "brand": "TELTONIKA",
+                "kind": "charger",
+                "title": "Зарядна станція стаціонарна TELTONIKA 22 кВт з кабелем Type 2",
+                "price": 45900.0,
+                "currency": "UAH",
+                "power_kw": 22.0,
+                "connectors": ["Type 2"],
+                "cable_cm": "500 см",
+                "image": "https://example.com/cable.jpg",
+                "link": "https://example.com/cable",
+            },
+            {"brand": "SPARKS CHARGERS", "kind": "charger", "title": "other"},
+        ]
+    )
+    assert payload["count"] == 2
+    by_sku = {p["sku"]: p for p in payload["products"]}
+    assert by_sku["TELTONIKA-EVC2-22-SOCKET"]["price"] == 41900.0
+    assert by_sku["TELTONIKA-EVC2-22-CABLE"]["link"] == "https://example.com/cable"
