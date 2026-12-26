@@ -95,12 +95,12 @@ class TestAdminCalendarIcs(unittest.TestCase):
         self.assertIn("webcal://220-km.com:9220/api/admin/calendar.ics?token=abc", unquote(url))
         self.assertNotIn("cid=https%3A", url)
 
-    def test_feed_url_revision_is_a_new_google_address(self) -> None:
+    def test_feed_url_is_a_new_google_address_on_port_443(self) -> None:
         url = feed_url()
-        self.assertIn("/api/admin/calendar.ics?token=", url)
-        self.assertTrue(url.endswith("&v=2"))
+        self.assertTrue(url.startswith("https://220-km.com/api/admin/bookings.ics?token="))
+        self.assertNotIn(":9220", url)
+        self.assertNotIn("/api/admin/calendar.ics", url)
         self.assertNotIn(settings.OPEN_EMS_ADMIN_TOKEN or "open-ems-admin-token", url)
         subscribed = unquote(google_subscribe_url(url))
-        self.assertIn("webcal://", subscribed)
-        self.assertIn("&v=2", subscribed)
+        self.assertIn("webcal://220-km.com/api/admin/bookings.ics?token=", subscribed)
         self.assertNotIn("cid=https://", subscribed)

@@ -32,6 +32,7 @@ async def admin_calendar_google(
 
 
 @router.api_route("/api/admin/calendar.ics", methods=["GET", "HEAD"])
+@router.api_route("/api/admin/bookings.ics", methods=["GET", "HEAD"])
 async def admin_calendar_ics(
     token: str = "",
     db: AsyncSession = Depends(get_db),
