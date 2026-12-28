@@ -26,6 +26,7 @@ import {
   aggregateDeyeClusterPower,
   pickClusterLiveStatus,
   pickClusterSocPercent,
+  plantKirchhoffBalance,
 } from "./powerFlowEngine";
 import AskoeEmulatorUpload from "./AskoeEmulatorUpload";
 import DamChartPanel from "./DamChartPanel";
@@ -73,6 +74,7 @@ import {
   normalizeEssSelectionValue,
   parseEssSelection,
 } from "./essSelection";
+import { groupPortsByLocation } from "./evPortLocation";
 import PfScrollNumber from "./PfScrollNumber";
 import RoundedQrImage from "./RoundedQrImage";
 import SharePageModal from "./SharePageModal";
@@ -1326,21 +1328,28 @@ function EvPortPicker({
         <option value="">
           {chargingPortsLoading ? "…" : t("stationPlaceholder")}
         </option>
-        {portSelectOptions.map((row) => {
-          const num = String(row.number);
-          const currentKw = formatPowerKwInteger(Number(row.powerWt)) ?? 0;
-          const maxKw = formatPowerKwInteger(Number(row.maxPowerWt));
-          const maxStr = maxKw != null && maxKw > 0 ? maxKw : "—";
-          return (
-            <option key={num} value={num}>
-              {t("evPortSelectOptionShort", {
-                number: num,
-                current: currentKw,
-                max: maxStr,
-              })}
-            </option>
-          );
-        })}
+        {groupPortsByLocation(
+          portSelectOptions,
+          t("adminPlantEvUnknownLocation"),
+        ).map(([location, rows]) => (
+          <optgroup key={location} label={location}>
+            {rows.map((row) => {
+              const num = String(row.number);
+              const currentKw = formatPowerKwInteger(Number(row.powerWt)) ?? 0;
+              const maxKw = formatPowerKwInteger(Number(row.maxPowerWt));
+              const maxStr = maxKw != null && maxKw > 0 ? maxKw : "—";
+              return (
+                <option key={num} value={num}>
+                  {t("evPortSelectOptionShort", {
+                    number: num,
+                    current: currentKw,
+                    max: maxStr,
+                  })}
+                </option>
+              );
+            })}
+          </optgroup>
+        ))}
       </select>
     </div>
   );
@@ -2608,6 +2617,10 @@ export default function PowerFlowPage({
     ok: true,
     items: [],
   });
+  const [evPortCatalog, setEvPortCatalog] = useState({
+    loading: true,
+    items: [],
+  });
   /** Charging power (W) from GET /api/b2b/station-status — sum for all inverter-bound ports, else selected port. */
   const [evStationPowerW, setEvStationPowerW] = useState(null);
   const [evStationTariffUahPerKwh, setEvStationTariffUahPerKwh] =
@@ -2752,6 +2765,33 @@ export default function PowerFlowPage({
       clearInterval(id);
     };
   }, [loadChargingPorts]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const r = await fetch(apiUrl("/api/b2b/ev-ports"), {
+          cache: "no-store",
+        });
+        const data = await r.json();
+        if (cancelled) return;
+        setEvPortCatalog({
+          loading: false,
+          items: Array.isArray(data?.items) ? data.items : [],
+        });
+      } catch {
+        if (!cancelled) {
+          setEvPortCatalog({ loading: false, items: [] });
+        }
+      }
+    };
+    load();
+    const id = setInterval(load, 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -3380,6 +3420,15 @@ export default function PowerFlowPage({
         .filter(Boolean),
     [plantSelectedMembers],
   );
+  const plantEvPortNumbers = useMemo(
+    () =>
+      plantSelectedMembers
+        .filter((m) => String(m.provider || "").toLowerCase() === "ev")
+        .map((m) => String(m.sourceId || "").trim())
+        .filter(Boolean),
+    [plantSelectedMembers],
+  );
+  const plantHasEvPorts = Boolean(selPlantId && plantEvPortNumbers.length);
   const deyeToolbarSns = useMemo(() => {
     if (selPlantId && plantDeyeSns.length) return plantDeyeSns;
     const sn = selInverterSn?.trim();
@@ -3706,6 +3755,10 @@ export default function PowerFlowPage({
       selDeyeClusterSns,
     );
   }, [selInverterSn, inverterRows.items, selDeyeClusterSns]);
+  const siteEvPortNumbers = useMemo(() => {
+    if (boundEvPortNumbers.length > 0) return boundEvPortNumbers;
+    return plantEvPortNumbers;
+  }, [boundEvPortNumbers, plantEvPortNumbers]);
 
   const selInverterEvportBound = useMemo(
     () => boundEvPortNumbers.length > 0,
@@ -5479,9 +5532,14 @@ export default function PowerFlowPage({
         if (r.ok && data.ok) {
           const pvW = data.pvPowerW;
           const gridW = data.gridPowerW;
+          const gridMeasuredW =
+            data.gridMeasuredPowerW != null
+              ? data.gridMeasuredPowerW
+              : data.gridPowerW;
           const loadW = data.loadPowerW;
           const batW = data.batteryPowerW;
           const soc = data.socPercent;
+          const evW = data.evPowerW;
           setPlantLive({
             ok: true,
             name: data.name || "",
@@ -5493,6 +5551,10 @@ export default function PowerFlowPage({
               gridW != null && Number.isFinite(Number(gridW))
                 ? Number(gridW)
                 : null,
+            gridMeasuredPowerW:
+              gridMeasuredW != null && Number.isFinite(Number(gridMeasuredW))
+                ? Number(gridMeasuredW)
+                : null,
             loadPowerW:
               loadW != null && Number.isFinite(Number(loadW))
                 ? Math.max(0, Number(loadW))
@@ -5503,6 +5565,10 @@ export default function PowerFlowPage({
                 : null,
             socPercent:
               soc != null && Number.isFinite(Number(soc)) ? Number(soc) : null,
+            evPowerW:
+              evW != null && Number.isFinite(Number(evW))
+                ? Math.max(0, Number(evW))
+                : null,
             members: Array.isArray(data.members) ? data.members : [],
           });
         } else {
@@ -5885,22 +5951,44 @@ export default function PowerFlowPage({
     inverterRows.configured,
   ]);
 
+  const catalogByNumber = useMemo(() => {
+    const map = new Map();
+    for (const row of evPortCatalog.items) {
+      const num = String(row.number || row.sourceId || "").trim();
+      if (num) map.set(num, row);
+    }
+    return map;
+  }, [evPortCatalog.items]);
   const portSelectOptions = useMemo(() => {
-    let base = chargingPorts.items;
-    if (boundEvPortNumbers.length > 0) {
-      const allowed = new Set(boundEvPortNumbers);
+    const withLocation = (row) => {
+      const num = String(row.number || "").trim();
+      const cat = catalogByNumber.get(num);
+      return {
+        ...row,
+        number: num,
+        address: row.address || cat?.address || "",
+        location: row.location || row.address || cat?.location || cat?.address || "",
+        powerWt: row.powerWt ?? cat?.powerWt ?? null,
+        maxPowerWt: row.maxPowerWt ?? cat?.maxPowerWt ?? null,
+      };
+    };
+    let base = chargingPorts.items.map(withLocation);
+    if (siteEvPortNumbers.length > 0) {
+      const allowed = new Set(siteEvPortNumbers);
       base = base.filter((row) => allowed.has(String(row.number)));
-      for (const num of boundEvPortNumbers) {
+      for (const num of siteEvPortNumbers) {
         if (!base.some((row) => String(row.number) === num)) {
+          const cat = catalogByNumber.get(num);
           base = [
             ...base,
-            {
+            withLocation({
               number: num,
               label: num,
+              address: cat?.address || "",
               distanceMeters: null,
-              powerWt: null,
-              maxPowerWt: null,
-            },
+              powerWt: cat?.powerWt ?? null,
+              maxPowerWt: cat?.maxPowerWt ?? null,
+            }),
           ];
         }
       }
@@ -5914,35 +6002,42 @@ export default function PowerFlowPage({
     if (!s || base.some((x) => String(x.number) === s)) {
       return base;
     }
+    const cat = catalogByNumber.get(s);
     return [
       ...base,
-      {
+      withLocation({
         number: s,
         label: s,
+        address: cat?.address || "",
         distanceMeters: null,
-        powerWt: null,
-        maxPowerWt: null,
-      },
+        powerWt: cat?.powerWt ?? null,
+        maxPowerWt: cat?.maxPowerWt ?? null,
+      }),
     ];
-  }, [chargingPorts.items, stationFilter, boundEvPortNumbers]);
+  }, [
+    chargingPorts.items,
+    stationFilter,
+    siteEvPortNumbers,
+    catalogByNumber,
+  ]);
   const evPortsUsedCount =
-    boundEvPortNumbers.length > 0
-      ? boundEvPortNumbers.length
+    siteEvPortNumbers.length > 0
+      ? siteEvPortNumbers.length
       : chargingPorts.items.length;
   const evStationOpenHref = useMemo(
     () =>
       evStationOpenUrl({
         station: stationFilter.trim(),
-        boundPorts: boundEvPortNumbers,
+        boundPorts: siteEvPortNumbers,
       }),
-    [stationFilter, boundEvPortNumbers],
+    [stationFilter, siteEvPortNumbers],
   );
 
   /** Poll station-status for all inverter-bound EV ports (sum power on the EV node). */
   useEffect(() => {
     const ports = evStationPowerPortsToPoll({
       stationFilter,
-      boundEvPortNumbers,
+      boundPortNumbers: siteEvPortNumbers,
     });
     const tariffPort = stationFilter.trim() || ports[0] || "";
     if (ports.length === 0) {
@@ -6020,7 +6115,7 @@ export default function PowerFlowPage({
       cancelled = true;
       clearInterval(id);
     };
-  }, [stationFilter, boundEvPortNumbers]);
+  }, [stationFilter, siteEvPortNumbers]);
 
   /** Prefer selected port list price; else monthly retail when no port selected; else fleet average. */
   const evDisplayTariffUahPerKwh = useMemo(() => {
@@ -6246,31 +6341,58 @@ export default function PowerFlowPage({
   /** Miner: B2B /api/b2b/miner-power (220-km) only — no simulated miner in fleet view. */
   const displayMinerW = showMinerNode ? liveMinerW : null;
   const minerFlowW = showMinerNode ? (liveMinerW ?? 0) : 0;
-  /** Plant hub: load = PV + grid(+import/−export) + battery(+discharge/−charge). */
-  const plantDerivedLoadW = (() => {
+  const plantEvLiveW = plantHasEvPorts
+    ? evStationPowerW != null
+      ? evStationPowerW
+      : plantLive?.evPowerW != null && Number.isFinite(plantLive.evPowerW)
+        ? Math.max(0, plantLive.evPowerW)
+        : 0
+    : 0;
+  /** Plant hub: solar + grid + battery = load + EV. */
+  const plantBalance = (() => {
     if (!selPlantId || !plantLive) return null;
-    const parts = [];
-    if (plantLive.pvPowerW != null && Number.isFinite(plantLive.pvPowerW)) {
-      parts.push(Math.max(0, plantLive.pvPowerW));
-    }
-    if (plantLive.gridPowerW != null && Number.isFinite(plantLive.gridPowerW)) {
-      parts.push(plantLive.gridPowerW);
-    }
-    if (
+    const solarW =
+      plantLive.pvPowerW != null && Number.isFinite(plantLive.pvPowerW)
+        ? Math.max(0, plantLive.pvPowerW)
+        : 0;
+    const batteryW =
       plantLive.batteryPowerW != null &&
       Number.isFinite(plantLive.batteryPowerW)
-    ) {
-      parts.push(plantLive.batteryPowerW);
-    }
-    if (!parts.length) {
+        ? plantLive.batteryPowerW
+        : 0;
+    const gridMeasuredW =
+      plantLive.gridMeasuredPowerW != null &&
+      Number.isFinite(plantLive.gridMeasuredPowerW)
+        ? plantLive.gridMeasuredPowerW
+        : plantLive.gridPowerW != null && Number.isFinite(plantLive.gridPowerW)
+          ? plantLive.gridPowerW
+          : 0;
+    const hasSources =
+      plantLive.pvPowerW != null ||
+      plantLive.gridMeasuredPowerW != null ||
+      plantLive.gridPowerW != null ||
+      plantLive.batteryPowerW != null;
+    if (!hasSources) {
       return plantLive.loadPowerW != null &&
         Number.isFinite(plantLive.loadPowerW)
-        ? Math.max(0, plantLive.loadPowerW)
+        ? {
+            loadW: Math.max(0, plantLive.loadPowerW),
+            gridW:
+              plantLive.gridPowerW != null &&
+              Number.isFinite(plantLive.gridPowerW)
+                ? plantLive.gridPowerW
+                : null,
+          }
         : null;
     }
-    const sum = parts.reduce((a, b) => a + b, 0);
-    return Number.isFinite(sum) ? Math.max(0, sum) : null;
+    return plantKirchhoffBalance({
+      solarW,
+      batteryW,
+      gridMeasuredW,
+      evW: plantEvLiveW,
+    });
   })();
+  const plantDerivedLoadW = plantBalance?.loadW ?? null;
   const displayLoadW = fleetLoadTelemetryActive
     ? fleetLoadW
     : Boolean(selGridlabDeviceId) &&
@@ -6322,7 +6444,9 @@ export default function PowerFlowPage({
     ? displayLoadW - displaySolarW - displayEssW
     : fleetCompensatedGridW != null
       ? fleetCompensatedGridW
-      : effectiveGridW;
+      : Boolean(selPlantId) && plantBalance?.gridW != null
+        ? plantBalance.gridW
+        : effectiveGridW;
 
   /** B2B EV port selected without a site ESS: diagram is virtual grid → EV only (220-km station power). */
   const evPortFocusMode = !essAnySelected && Boolean(stationFilter.trim());
@@ -6391,6 +6515,13 @@ export default function PowerFlowPage({
   const gridFlowActive =
     graphDisplayGridW != null && Math.abs(graphDisplayGridW) > 0;
   const gridSelling = graphDisplayGridW != null && graphDisplayGridW < 0;
+  const plantEvDisplayPowerW = plantHasEvPorts
+    ? evStationPowerW != null
+      ? evStationPowerW
+      : plantLive?.evPowerW != null && Number.isFinite(plantLive.evPowerW)
+        ? Math.max(0, plantLive.evPowerW)
+        : null
+    : null;
   const stationEvFlowActive =
     !showEvAggregate &&
     Boolean(stationFilter.trim()) &&
@@ -6399,7 +6530,8 @@ export default function PowerFlowPage({
     (evPortFocusMode && (evStationPowerW ?? 0) > 0) ||
     (evPortsFocusMode && (evPortsDisplayPowerW ?? 0) > 0) ||
     (showEvAggregate && !evOnlyFocusMode && aggregateEvFlowW > 0) ||
-    stationEvFlowActive;
+    stationEvFlowActive ||
+    (plantHasEvPorts && (plantEvDisplayPowerW ?? 0) > 0);
   const hasFlow =
     evFlowActive ||
     gridFlowActive ||
@@ -9382,6 +9514,56 @@ export default function PowerFlowPage({
                                   : ""}
                               </div>
                             </a>
+                          ) : plantHasEvPorts ? (
+                            <a
+                              className="pf-node"
+                              id="pf-node-ev"
+                              href={evStationOpenHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              data-active={evFlowActive ? "true" : "false"}
+                              title={t("adminPlantEvPorts")}
+                              onClick={(e) =>
+                                openNodePopup(e, {
+                                  title: t("nodeEv"),
+                                  actionHref: evStationOpenHref,
+                                  actionLabel: "Open EV station",
+                                })
+                              }
+                            >
+                              <span
+                                className="pf-node-icon pf-node-icon--inline-count"
+                                aria-hidden
+                              >
+                                <EvCarMark className="pf-node-icon__tesla" />
+                              </span>
+                              <span className="pf-node-label">
+                                {t("nodeEv")}
+                              </span>
+                              <span
+                                className={pfNodeValueClass(
+                                  evStationPowerLoading &&
+                                    plantEvDisplayPowerW == null,
+                                )}
+                                id="pf-val-ev"
+                              >
+                                {evStationPowerLoading &&
+                                plantEvDisplayPowerW == null
+                                  ? "…"
+                                  : formatPower(
+                                      plantEvDisplayPowerW,
+                                      t,
+                                      bcp47,
+                                    )}
+                              </span>
+                              <div className="pf-node-meta" id="pf-ev-tariff">
+                                {evDisplayTariffUahPerKwh != null
+                                  ? formatUahPerKwhTariffLine(
+                                      evDisplayTariffUahPerKwh,
+                                    )
+                                  : ""}
+                              </div>
+                            </a>
                           ) : showEvAggregate ? (
                             <a
                               className="pf-node"
@@ -10173,7 +10355,9 @@ export default function PowerFlowPage({
                                           ? t("essDeyeCloud")
                                           : m.provider === "gridlab"
                                             ? t("essGridLab")
-                                            : m.provider || "";
+                                            : m.provider === "ev"
+                                              ? t("adminPlantEvPorts")
+                                              : m.provider || "";
                                   return (
                                     <li
                                       key={`${m.provider}:${m.sourceId}`}

@@ -393,4 +393,25 @@ async def admin_plant_sources(
         except Exception:
             logger.exception("admin plant-sources: gridlab list failed")
 
+    try:
+        from app.ev_port_catalog import list_ev_port_catalog
+
+        for row in await list_ev_port_catalog():
+            number = str(row.get("sourceId") or row.get("number") or "").strip()
+            if not number:
+                continue
+            items.append(
+                {
+                    "provider": "ev",
+                    "sourceId": number,
+                    "label": str(row.get("label") or "").strip() or f"#{number}",
+                    "address": str(row.get("address") or "").strip(),
+                    "location": str(row.get("location") or row.get("address") or "").strip(),
+                    "powerWt": row.get("powerWt"),
+                    "maxPowerWt": row.get("maxPowerWt"),
+                }
+            )
+    except Exception:
+        logger.exception("admin plant-sources: 220-km EV port list failed")
+
     return {"items": items}

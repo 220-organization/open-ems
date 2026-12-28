@@ -1,4 +1,4 @@
-"""Aggregate live power-flow across plant members (deye / huawei / ubetter / gridlab)."""
+"""Aggregate live power-flow across plant members (deye / huawei / ubetter / gridlab / ev)."""
 
 from __future__ import annotations
 
@@ -36,6 +36,24 @@ def _sum_optional(values: list[Optional[float]]) -> Optional[float]:
     if not nums:
         return None
     return float(sum(nums))
+
+
+def plant_kirchhoff_balance(
+    *,
+    solar_w: Optional[float],
+    battery_w: Optional[float],
+    grid_measured_w: Optional[float],
+    ev_w: Optional[float],
+) -> tuple[float, float]:
+    """Return (load_w, grid_w) so solar + grid + battery = load + EV."""
+    solar = max(0.0, float(solar_w)) if solar_w is not None else 0.0
+    battery = float(battery_w) if battery_w is not None else 0.0
+    grid_measured = float(grid_measured_w) if grid_measured_w is not None else 0.0
+    ev = max(0.0, float(ev_w)) if ev_w is not None else 0.0
+    hub = max(0.0, solar + grid_measured + battery)
+    load_w = hub if ev > hub else max(0.0, hub - ev)
+    grid_w = load_w + ev - solar - battery
+    return load_w, grid_w
 
 
 def weighted_soc(
@@ -151,6 +169,24 @@ async def _fetch_member_power(provider: str, source_id: str) -> dict[str, Any]:
             "batteryPowerW": _float_or_none(body.get("batteryPowerW")),
             "socPercent": _float_or_none(body.get("socPercent")),
         }
+    if provider == "ev":
+        from app.ev_port_catalog import get_ev_port_live
+
+        row = await get_ev_port_live(source_id)
+        if row is None:
+            return {"ok": False, "reason": "port_not_found"}
+        power_w = _float_or_none(row.get("powerWt"))
+        if power_w is None:
+            power_w = 0.0
+        return {
+            "ok": True,
+            "pvPowerW": None,
+            "gridPowerW": None,
+            "loadPowerW": max(0.0, power_w),
+            "batteryPowerW": None,
+            "socPercent": None,
+            "evPowerW": max(0.0, power_w),
+        }
     return {"ok": False, "reason": "unknown_provider"}
 
 
@@ -190,9 +226,11 @@ async def get_plant_power_flow(db: AsyncSession, plant_id: int) -> dict[str, Any
             "name": plant.name,
             "pvPowerW": None,
             "gridPowerW": None,
+            "gridMeasuredPowerW": None,
             "loadPowerW": None,
             "batteryPowerW": None,
             "socPercent": None,
+            "evPowerW": None,
             "members": [],
         }
 
@@ -217,6 +255,7 @@ async def get_plant_power_flow(db: AsyncSession, plant_id: int) -> dict[str, Any
                 "loadPowerW": None,
                 "batteryPowerW": None,
                 "socPercent": None,
+                "evPowerW": None,
             }
         if not metrics.get("ok"):
             return {
@@ -228,6 +267,7 @@ async def get_plant_power_flow(db: AsyncSession, plant_id: int) -> dict[str, Any
                 "loadPowerW": None,
                 "batteryPowerW": None,
                 "socPercent": None,
+                "evPowerW": None,
             }
         return {
             **base,
@@ -238,37 +278,55 @@ async def get_plant_power_flow(db: AsyncSession, plant_id: int) -> dict[str, Any
             "loadPowerW": metrics.get("loadPowerW"),
             "batteryPowerW": metrics.get("batteryPowerW"),
             "socPercent": metrics.get("socPercent"),
+            "evPowerW": metrics.get("evPowerW"),
         }
 
     member_rows = await asyncio.gather(*[_one(m) for m in members])
     ok_rows = [r for r in member_rows if r.get("ok")]
+    ess_rows = [r for r in ok_rows if str(r.get("provider") or "").lower() != "ev"]
+    ev_rows = [r for r in ok_rows if str(r.get("provider") or "").lower() == "ev"]
     soc_samples = [
         (_float_or_none(r.get("socPercent")), _float_or_none(r.get("capacityKwh")))
-        for r in ok_rows
+        for r in ess_rows
     ]
-    pv_w = _sum_optional([_float_or_none(r.get("pvPowerW")) for r in ok_rows])
-    grid_w = _sum_optional([_float_or_none(r.get("gridPowerW")) for r in ok_rows])
-    battery_w = _sum_optional([_float_or_none(r.get("batteryPowerW")) for r in ok_rows])
-    # Hub balance: load = PV + grid(+import/−export) + battery(+discharge/−charge).
-    # Prefer this over summing member load meters (they often disagree with sources).
+    pv_w = _sum_optional([_float_or_none(r.get("pvPowerW")) for r in ess_rows])
+    grid_w = _sum_optional([_float_or_none(r.get("gridPowerW")) for r in ess_rows])
+    grid_measured_w = grid_w
+    battery_w = _sum_optional([_float_or_none(r.get("batteryPowerW")) for r in ess_rows])
+    ev_w = _sum_optional([_float_or_none(r.get("evPowerW") or r.get("loadPowerW")) for r in ev_rows])
+    # Hub balance: solar + grid + battery = load + EV.
+    # Prefer source meters over summing member load meters (they often disagree).
     source_parts = [v for v in (pv_w, grid_w, battery_w) if v is not None]
     if source_parts:
-        load_w = float(sum(source_parts))
-        if load_w != load_w:  # NaN
-            load_w = None
-        elif load_w < 0:
-            load_w = 0.0
+        load_w, grid_balanced_w = plant_kirchhoff_balance(
+            solar_w=pv_w,
+            battery_w=battery_w,
+            grid_measured_w=grid_w,
+            ev_w=ev_w,
+        )
+        grid_w = grid_balanced_w
     else:
-        load_w = _sum_optional([_float_or_none(r.get("loadPowerW")) for r in ok_rows])
+        load_w = _sum_optional([_float_or_none(r.get("loadPowerW")) for r in ess_rows])
+        if load_w is None:
+            load_w = ev_w
+        elif ev_w is not None:
+            load_w, grid_w = plant_kirchhoff_balance(
+                solar_w=pv_w,
+                battery_w=battery_w,
+                grid_measured_w=grid_w,
+                ev_w=ev_w,
+            )
     return {
         "ok": True,
         "plantId": int(plant.id),
         "name": plant.name,
         "pvPowerW": pv_w,
         "gridPowerW": grid_w,
+        "gridMeasuredPowerW": grid_measured_w,
         "loadPowerW": load_w,
         "batteryPowerW": battery_w,
         "socPercent": weighted_soc(soc_samples),
+        "evPowerW": ev_w,
         "members": member_rows,
     }
 
@@ -406,6 +464,7 @@ async def get_plant_soc_history_day(
             "hourlyGridFrequencyHz": [None] * 24,
             "hourlyPvKwh": [None] * 24,
             "hourlyLoadKwh": [None] * 24,
+            "hourlyEvKwh": [None] * 24,
             "hourlyOffGrid": [None] * 24,
         }
     members = list(plant.members or [])
@@ -421,6 +480,7 @@ async def get_plant_soc_history_day(
             "hourlyGridFrequencyHz": [None] * 24,
             "hourlyPvKwh": [None] * 24,
             "hourlyLoadKwh": [None] * 24,
+            "hourlyEvKwh": [None] * 24,
             "hourlyOffGrid": [None] * 24,
             "members": [],
         }
@@ -465,6 +525,17 @@ async def get_plant_soc_history_day(
     caps = [c for c in cap_parts if c is not None and c > 0]
     capacity_kwh = float(sum(caps)) if caps else None
 
+    ev_numbers = {
+        str(m.source_id).strip()
+        for m in members
+        if str(m.provider or "").strip().lower() == "ev" and str(m.source_id or "").strip()
+    }
+    hourly_ev: list[Optional[float]] = [None] * 24
+    if ev_numbers:
+        from app.ev_port_power_service import get_plant_hourly_ev_kwh
+
+        hourly_ev = await get_plant_hourly_ev_kwh(db, ev_numbers, trade_day)
+
     return {
         "ok": True,
         "configured": True,
@@ -487,6 +558,7 @@ async def get_plant_soc_history_day(
         ],
         "hourlyPvKwh": _sum_hour_lists(pv_parts),
         "hourlyLoadKwh": _sum_hour_lists(load_parts),
+        "hourlyEvKwh": hourly_ev,
         "hourlyOffGrid": _or_hour_bools(off_parts),
         "members": member_meta,
     }

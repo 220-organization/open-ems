@@ -19,6 +19,30 @@ export function evStationPowerPortsToPoll({ stationFilter, boundPortNumbers }) {
   return sn ? [sn] : [];
 }
 
+/**
+ * Plant hub Kirchhoff: solar + grid + battery = load + EV.
+ * Load is site consumption excluding EV when EV is already inside the hub,
+ * otherwise the hub itself (EV ports outside the ESS meters).
+ * Grid is the residual so the displayed nodes close.
+ */
+export function plantKirchhoffBalance({
+  solarW,
+  batteryW,
+  gridMeasuredW,
+  evW,
+} = {}) {
+  const solar = Number.isFinite(Number(solarW)) ? Math.max(0, Number(solarW)) : 0;
+  const battery = Number.isFinite(Number(batteryW)) ? Number(batteryW) : 0;
+  const gridMeasured = Number.isFinite(Number(gridMeasuredW))
+    ? Number(gridMeasuredW)
+    : 0;
+  const ev = Number.isFinite(Number(evW)) ? Math.max(0, Number(evW)) : 0;
+  const hub = Math.max(0, solar + gridMeasured + battery);
+  const loadW = ev > hub ? hub : Math.max(0, hub - ev);
+  const gridW = loadW + ev - solar - battery;
+  return { loadW, gridW, hubW: hub, evW: ev };
+}
+
 /** Sum live charging power (W) from charging-ports rows for bound EV port numbers. */
 export function sumBoundEvPortsPowerW(boundPortNumbers, chargingPortItems) {
   if (!Array.isArray(boundPortNumbers) || boundPortNumbers.length === 0) return null;

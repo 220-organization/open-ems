@@ -2,7 +2,12 @@
 
 import asyncio
 
-from app.plant_service import _fetch_member_power, _sum_optional, weighted_soc
+from app.plant_service import (
+    _fetch_member_power,
+    _sum_optional,
+    plant_kirchhoff_balance,
+    weighted_soc,
+)
 
 
 def test_weighted_soc_uses_capacity():
@@ -31,10 +36,40 @@ def test_plant_load_equals_sum_of_sources():
     grid_w = 4490.0
     battery_w = 5670.0
     member_loads = [4000.0, 4620.0]  # disagree with sources on purpose
-    source_parts = [v for v in (pv_w, grid_w, battery_w) if v is not None]
-    load_w = max(0.0, float(sum(source_parts)))
+    load_w, grid_balanced = plant_kirchhoff_balance(
+        solar_w=pv_w,
+        battery_w=battery_w,
+        grid_measured_w=grid_w,
+        ev_w=0.0,
+    )
     assert load_w == 12930.0
+    assert grid_balanced == grid_w
     assert abs(load_w - sum(member_loads)) > 1.0
+
+
+def test_plant_kirchhoff_closes_when_ev_is_outside_meters():
+    """EV ports outside ESS meters raise grid so solar + grid + battery = load + EV."""
+    load_w, grid_w = plant_kirchhoff_balance(
+        solar_w=0.0,
+        battery_w=582.0,
+        grid_measured_w=0.0,
+        ev_w=33238.2,
+    )
+    assert load_w == 582.0
+    assert abs(grid_w - 33238.2) < 1e-6
+    assert abs((0.0 + grid_w + 582.0) - (load_w + 33238.2)) < 1e-6
+
+
+def test_plant_kirchhoff_splits_ev_out_of_hub_load():
+    load_w, grid_w = plant_kirchhoff_balance(
+        solar_w=1000.0,
+        battery_w=500.0,
+        grid_measured_w=2000.0,
+        ev_w=800.0,
+    )
+    assert load_w == 2700.0
+    assert grid_w == 2000.0
+    assert 1000.0 + grid_w + 500.0 == load_w + 800.0
 
 
 def test_huawei_member_maps_ess_soc_percent(monkeypatch):
@@ -76,3 +111,18 @@ def test_huawei_member_falls_back_to_soc_percent(monkeypatch):
 
     metrics = asyncio.run(_fetch_member_power("huawei", "NE=456"))
     assert metrics["socPercent"] == 41.0
+
+
+def test_ev_member_maps_charging_power(monkeypatch):
+    async def fake_get_ev_port_live(source_id: str):
+        assert source_id == "634"
+        return {"number": "634", "powerWt": 49000.0, "maxPowerWt": 160000}
+
+    monkeypatch.setattr("app.ev_port_catalog.get_ev_port_live", fake_get_ev_port_live)
+
+    metrics = asyncio.run(_fetch_member_power("ev", "634"))
+    assert metrics["ok"] is True
+    assert metrics["loadPowerW"] == 49000.0
+    assert metrics["evPowerW"] == 49000.0
+    assert metrics["pvPowerW"] is None
+    assert metrics["socPercent"] is None

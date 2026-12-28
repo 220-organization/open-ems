@@ -1,6 +1,7 @@
 import {
   aggregateDeyeClusterPower,
   evStationPowerPortsToPoll,
+  plantKirchhoffBalance,
   formatInverterOfflineAge,
   formatInverterOfflineLabel,
   formatInverterUpdatedAgo,
@@ -155,5 +156,30 @@ describe('aggregateDeyeClusterPower', () => {
     const agg = aggregateDeyeClusterPower([a, { ...a }]);
     expect(agg.batteryPowerW).toBe(19000);
     expect(agg.rows).toHaveLength(1);
+  });
+});
+
+describe('plantKirchhoffBalance', () => {
+  it('raises grid when EV ports sit outside the ESS meters', () => {
+    const bal = plantKirchhoffBalance({
+      solarW: 0,
+      batteryW: 582,
+      gridMeasuredW: 0,
+      evW: 33238.2,
+    });
+    expect(bal.loadW).toBe(582);
+    expect(bal.gridW).toBeCloseTo(33238.2, 5);
+    expect(0 + bal.gridW + 582).toBeCloseTo(bal.loadW + 33238.2, 5);
+  });
+
+  it('keeps measured grid when EV is already inside hub load', () => {
+    const bal = plantKirchhoffBalance({
+      solarW: 1000,
+      batteryW: 500,
+      gridMeasuredW: 2000,
+      evW: 800,
+    });
+    expect(bal.loadW).toBe(2700);
+    expect(bal.gridW).toBe(2000);
   });
 });

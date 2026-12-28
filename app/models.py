@@ -105,6 +105,21 @@ class EvPortPowerSample(Base):
     )
 
 
+class EvPortStationPowerSample(Base):
+    """Per-port EV charging power (W) in 5-minute UTC buckets."""
+
+    __tablename__ = "ev_port_station_power_sample"
+
+    station_number: Mapped[str] = mapped_column(String(32), primary_key=True)
+    bucket_start: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), primary_key=True
+    )
+    power_w: Mapped[Optional[float]] = mapped_column(Double, nullable=True)
+    created_on: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
 class UbetterPowerSample(Base):
     """
     Ubetter EMS metrics in 5-minute UTC buckets (same cadence as deye_soc_sample).
@@ -773,7 +788,7 @@ class PlantMember(Base):
     __table_args__ = (
         UniqueConstraint("plant_id", "provider", "source_id", name="uq_plant_member_source"),
         CheckConstraint(
-            "provider IN ('deye', 'huawei', 'ubetter', 'gridlab')",
+            "provider IN ('deye', 'huawei', 'ubetter', 'gridlab', 'ev')",
             name="ck_plant_member_provider",
         ),
     )
