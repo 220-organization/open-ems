@@ -110,6 +110,48 @@ def test_discharge_inserts_a_slot_without_dropping_later_windows():
     assert body["slots"][1]["power"] == 40
 
 
+def test_slot_discharge_target_does_not_raise_the_backup_floor():
+    body, reason = _manual_run_strategy_body(
+        current={**_PEAK, "peakValley": {**_PEAK["peakValley"], "dischargeSoc": 80}},
+        charge_ctrl=_CHARGE_CTRL_DISCHARGE,
+        charge_soc=95,
+        discharge_soc=80,
+        for_charge=False,
+        discharge_power_kw=70,
+        now_hms="14:20:00",
+    )
+    assert reason is None
+    assert body["peakValley"]["dischargeSoc"] == 10
+    assert body["slots"][0]["mode"] == _CHARGE_CTRL_DISCHARGE
+    assert body["slots"][0]["dischargeSocLimit"] == 80
+
+
+def test_manual_strategy_discharge_keeps_the_target_in_the_block():
+    body, reason = _manual_run_strategy_body(
+        current={"strategy": 0, "manual": {}},
+        charge_ctrl=_CHARGE_CTRL_DISCHARGE,
+        charge_soc=95,
+        discharge_soc=80,
+        for_charge=False,
+        discharge_power_kw=70,
+    )
+    assert reason is None
+    assert body["manual"]["dischargeSoc"] == 80
+
+
+def test_settings_switch_drops_the_old_discharge_target():
+    manual = {"strategy": 0, "manual": {"chargeCtrl": 2, "chargeSoc": 95, "dischargeSoc": 80}}
+    for code, name in ((3, "peakValley"), (4, "fixedTime")):
+        body = _settings_run_strategy_body(
+            manual, strategy=code, charge_power_kw=60, discharge_power_kw=70
+        )
+        assert body[name]["dischargeSoc"] == 10
+    same = _settings_run_strategy_body(
+        manual, strategy=0, charge_power_kw=60, discharge_power_kw=70
+    )
+    assert same["manual"]["dischargeSoc"] == 80
+
+
 def test_idle_on_peak_shaving_sets_the_open_slot_to_idle():
     body, reason = _manual_run_strategy_body(
         current=_PEAK,
