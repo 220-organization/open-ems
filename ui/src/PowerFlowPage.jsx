@@ -5967,7 +5967,8 @@ export default function PowerFlowPage({
         ...row,
         number: num,
         address: row.address || cat?.address || "",
-        location: row.location || row.address || cat?.location || cat?.address || "",
+        location:
+          row.location || row.address || cat?.location || cat?.address || "",
         powerWt: row.powerWt ?? cat?.powerWt ?? null,
         maxPowerWt: row.maxPowerWt ?? cat?.maxPowerWt ?? null,
       };
@@ -6014,12 +6015,7 @@ export default function PowerFlowPage({
         maxPowerWt: cat?.maxPowerWt ?? null,
       }),
     ];
-  }, [
-    chargingPorts.items,
-    stationFilter,
-    siteEvPortNumbers,
-    catalogByNumber,
-  ]);
+  }, [chargingPorts.items, stationFilter, siteEvPortNumbers, catalogByNumber]);
   const evPortsUsedCount =
     siteEvPortNumbers.length > 0
       ? siteEvPortNumbers.length
@@ -9550,11 +9546,7 @@ export default function PowerFlowPage({
                                 {evStationPowerLoading &&
                                 plantEvDisplayPowerW == null
                                   ? "…"
-                                  : formatPower(
-                                      plantEvDisplayPowerW,
-                                      t,
-                                      bcp47,
-                                    )}
+                                  : formatPower(plantEvDisplayPowerW, t, bcp47)}
                               </span>
                               <div className="pf-node-meta" id="pf-ev-tariff">
                                 {evDisplayTariffUahPerKwh != null
@@ -10560,7 +10552,10 @@ export default function PowerFlowPage({
                                             key={code}
                                             value={String(code)}
                                           >
-                                            {ubetterStrategyOptionLabel(t, code)}
+                                            {ubetterStrategyOptionLabel(
+                                              t,
+                                              code,
+                                            )}
                                           </option>
                                         ))}
                                       </select>
@@ -11525,8 +11520,7 @@ export default function PowerFlowPage({
                           to: inverterSocFmt.format(
                             Math.min(
                               100,
-                              Number(essSocPercent) +
-                                Number(chargeSocDeltaPct),
+                              Number(essSocPercent) + Number(chargeSocDeltaPct),
                             ),
                           ),
                           strategy: ubetterStrategyOptionLabel(

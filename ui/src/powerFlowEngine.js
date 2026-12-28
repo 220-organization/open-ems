@@ -1,21 +1,21 @@
 /** Simulation + geometry for Power flow (no React). */
 
-export const FLOW_DOT_MOTION_DUR = '2.2s';
+export const FLOW_DOT_MOTION_DUR = "2.2s";
 export const LINE_EDGE_INSET = 44;
 
 export const BINANCE_MINER_URL =
-  'https://pool.binance.com/en/statistics?urlParams=k0L2WD9yFZlqcgCbBtRfiu040xT4UPvxRgFKVq0hr4k08962';
-export const SITE_220KM_HOME = 'https://220-km.com/';
+  "https://pool.binance.com/en/statistics?urlParams=k0L2WD9yFZlqcgCbBtRfiu040xT4UPvxRgFKVq0hr4k08962";
+export const SITE_220KM_HOME = "https://220-km.com/";
 /** Deep link to start flow for a selected charging station (query `station` = port number). */
-export const EV_START_URL = 'https://220-km.com/start';
+export const EV_START_URL = "https://220-km.com/start";
 /** Deep link to start flow for all ports on one device (query `ports` = comma-separated numbers). */
-export const EV_START_MANY_URL = 'https://220-km.com/startMany';
+export const EV_START_MANY_URL = "https://220-km.com/startMany";
 
 /** Station numbers to poll for aggregate EV node power (all inverter-bound ports, else selected port). */
 export function evStationPowerPortsToPoll({ stationFilter, boundPortNumbers }) {
   const bound = (boundPortNumbers ?? []).map(String).filter(Boolean);
   if (bound.length > 0) return bound;
-  const sn = String(stationFilter ?? '').trim();
+  const sn = String(stationFilter ?? "").trim();
   return sn ? [sn] : [];
 }
 
@@ -31,7 +31,9 @@ export function plantKirchhoffBalance({
   gridMeasuredW,
   evW,
 } = {}) {
-  const solar = Number.isFinite(Number(solarW)) ? Math.max(0, Number(solarW)) : 0;
+  const solar = Number.isFinite(Number(solarW))
+    ? Math.max(0, Number(solarW))
+    : 0;
   const battery = Number.isFinite(Number(batteryW)) ? Number(batteryW) : 0;
   const gridMeasured = Number.isFinite(Number(gridMeasuredW))
     ? Number(gridMeasuredW)
@@ -45,8 +47,11 @@ export function plantKirchhoffBalance({
 
 /** Sum live charging power (W) from charging-ports rows for bound EV port numbers. */
 export function sumBoundEvPortsPowerW(boundPortNumbers, chargingPortItems) {
-  if (!Array.isArray(boundPortNumbers) || boundPortNumbers.length === 0) return null;
-  const byNumber = new Map((chargingPortItems ?? []).map(row => [String(row?.number), row]));
+  if (!Array.isArray(boundPortNumbers) || boundPortNumbers.length === 0)
+    return null;
+  const byNumber = new Map(
+    (chargingPortItems ?? []).map((row) => [String(row?.number), row]),
+  );
   let sum = 0;
   let any = false;
   for (const num of boundPortNumbers) {
@@ -63,31 +68,33 @@ export function sumBoundEvPortsPowerW(boundPortNumbers, chargingPortItems) {
 export function evStationOpenUrl({ station, boundPorts }) {
   const ports = (boundPorts ?? []).map(String).filter(Boolean);
   if (ports.length > 1) {
-    return `${EV_START_MANY_URL}?ports=${ports.join(',')}`;
+    return `${EV_START_MANY_URL}?ports=${ports.join(",")}`;
   }
-  const sn = String(station ?? ports[0] ?? '').trim();
+  const sn = String(station ?? ports[0] ?? "").trim();
   if (!sn) return SITE_220KM_HOME;
   return `${EV_START_URL}?station=${encodeURIComponent(sn)}`;
 }
 
 const KYIV_PV_START_HOUR = [8, 7.5, 7, 6, 5.5, 5, 5, 5.5, 6, 6.5, 7.5, 8];
-const KYIV_PV_END_HOUR = [16, 17, 18.5, 19.5, 20.5, 21.5, 21, 20, 18.5, 17, 16, 15.5];
+const KYIV_PV_END_HOUR = [
+  16, 17, 18.5, 19.5, 20.5, 21.5, 21, 20, 18.5, 17, 16, 15.5,
+];
 
 export function getKyivWallClock(date) {
-  const dtf = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Europe/Kiev',
-    year: 'numeric',
-    month: 'numeric',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: 'numeric',
-    second: 'numeric',
+  const dtf = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Kiev",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
     hour12: false,
   });
   const parts = dtf.formatToParts(date);
   const map = {};
   for (const p of parts) {
-    if (p.type !== 'literal') map[p.type] = p.value;
+    if (p.type !== "literal") map[p.type] = p.value;
   }
   const month = Number(map.month) - 1;
   const hour = Number(map.hour);
@@ -104,10 +111,14 @@ export function isKyivPvHours(month, hourFloat) {
 }
 
 export function formatPower(watts, t, bcp47) {
-  if (watts == null || !Number.isFinite(watts)) return '—';
-  const nf = new Intl.NumberFormat(bcp47, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  if (watts >= 1_000_000) return `${nf.format(watts / 1_000_000)}\u00a0${t('unitMW')}`;
-  return `${nf.format(watts / 1000)}\u00a0${t('unitKW')}`;
+  if (watts == null || !Number.isFinite(watts)) return "—";
+  const nf = new Intl.NumberFormat(bcp47, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  if (watts >= 1_000_000)
+    return `${nf.format(watts / 1_000_000)}\u00a0${t("unitMW")}`;
+  return `${nf.format(watts / 1000)}\u00a0${t("unitKW")}`;
 }
 
 /**
@@ -117,21 +128,29 @@ export function formatPower(watts, t, bcp47) {
 export function formatInverterUpdatedAgo(collectionTimeSec, nowMs, t) {
   const ct = Number(collectionTimeSec);
   const now = Number(nowMs);
-  if (!Number.isFinite(ct) || ct <= 0 || !Number.isFinite(now)) return '';
+  if (!Number.isFinite(ct) || ct <= 0 || !Number.isFinite(now)) return "";
   const ageSec = Math.max(0, Math.floor(now / 1000 - ct));
   if (ageSec < 60) {
-    return ageSec === 1 ? t('inverterUpdatedSec', { n: ageSec }) : t('inverterUpdatedSecs', { n: ageSec });
+    return ageSec === 1
+      ? t("inverterUpdatedSec", { n: ageSec })
+      : t("inverterUpdatedSecs", { n: ageSec });
   }
   const ageMin = Math.floor(ageSec / 60);
   if (ageMin < 60) {
-    return ageMin === 1 ? t('inverterUpdatedMin', { n: ageMin }) : t('inverterUpdatedMins', { n: ageMin });
+    return ageMin === 1
+      ? t("inverterUpdatedMin", { n: ageMin })
+      : t("inverterUpdatedMins", { n: ageMin });
   }
   const ageHour = Math.floor(ageMin / 60);
   if (ageHour < 24) {
-    return ageHour === 1 ? t('inverterUpdatedHour', { n: ageHour }) : t('inverterUpdatedHours', { n: ageHour });
+    return ageHour === 1
+      ? t("inverterUpdatedHour", { n: ageHour })
+      : t("inverterUpdatedHours", { n: ageHour });
   }
   const ageDay = Math.floor(ageHour / 24);
-  return ageDay === 1 ? t('inverterUpdatedDay', { n: ageDay }) : t('inverterUpdatedDays', { n: ageDay });
+  return ageDay === 1
+    ? t("inverterUpdatedDay", { n: ageDay })
+    : t("inverterUpdatedDays", { n: ageDay });
 }
 
 /**
@@ -141,27 +160,35 @@ export function formatInverterUpdatedAgo(collectionTimeSec, nowMs, t) {
 export function formatInverterOfflineAge(collectionTimeSec, nowMs, t) {
   const ct = Number(collectionTimeSec);
   const now = Number(nowMs);
-  if (!Number.isFinite(ct) || ct <= 0 || !Number.isFinite(now)) return '';
+  if (!Number.isFinite(ct) || ct <= 0 || !Number.isFinite(now)) return "";
   const ageSec = Math.max(0, Math.floor(now / 1000 - ct));
   if (ageSec < 60) {
     const n = Math.max(1, ageSec);
-    return n === 1 ? t('inverterOfflineSec', { n }) : t('inverterOfflineSecs', { n });
+    return n === 1
+      ? t("inverterOfflineSec", { n })
+      : t("inverterOfflineSecs", { n });
   }
   const ageMin = Math.floor(ageSec / 60);
   if (ageMin < 60) {
-    return ageMin === 1 ? t('inverterOfflineMin', { n: ageMin }) : t('inverterOfflineMins', { n: ageMin });
+    return ageMin === 1
+      ? t("inverterOfflineMin", { n: ageMin })
+      : t("inverterOfflineMins", { n: ageMin });
   }
   const ageHour = Math.floor(ageMin / 60);
   if (ageHour < 24) {
-    return ageHour === 1 ? t('inverterOfflineHour', { n: ageHour }) : t('inverterOfflineHours', { n: ageHour });
+    return ageHour === 1
+      ? t("inverterOfflineHour", { n: ageHour })
+      : t("inverterOfflineHours", { n: ageHour });
   }
   const ageDay = Math.floor(ageHour / 24);
-  return ageDay === 1 ? t('inverterOfflineDay', { n: ageDay }) : t('inverterOfflineDays', { n: ageDay });
+  return ageDay === 1
+    ? t("inverterOfflineDay", { n: ageDay })
+    : t("inverterOfflineDays", { n: ageDay });
 }
 
 /** "не в мережі 23 год" — status plus compact age when the sample time is known. */
 export function formatInverterOfflineLabel(collectionTimeSec, nowMs, t) {
-  const status = t('inverterOffline');
+  const status = t("inverterOffline");
   const age = formatInverterOfflineAge(collectionTimeSec, nowMs, t);
   return age ? `${status} ${age}` : status;
 }
@@ -173,7 +200,8 @@ export function pickClusterLiveStatus(rows) {
   for (const row of rows || []) {
     const ct = Number(row?.collectionTime);
     if (Number.isFinite(ct) && ct > 0) times.push(ct);
-    if (row?.online === true || row?.online === false) onlineFlags.push(row.online);
+    if (row?.online === true || row?.online === false)
+      onlineFlags.push(row.online);
   }
   return {
     collectionTime: times.length ? Math.max(...times) : null,
@@ -201,12 +229,15 @@ function _sumEssPowerField(rows, key, floorZero) {
  * Identical power tuples count once, unless ``keepDistinctPower`` (PCS cluster:
  * each converter is its own watts, even when two readings match).
  */
-export function aggregateDeyeClusterPower(rows, { keepDistinctPower = false } = {}) {
+export function aggregateDeyeClusterPower(
+  rows,
+  { keepDistinctPower = false } = {},
+) {
   const uniqRows = [];
   const seenStationFallback = new Set();
   const seenTuple = new Set();
   for (const row of rows || []) {
-    const stId = row?.stationId == null ? '' : String(row.stationId).trim();
+    const stId = row?.stationId == null ? "" : String(row.stationId).trim();
     if (row?.stationFallback === true && stId) {
       if (seenStationFallback.has(stId)) continue;
       seenStationFallback.add(stId);
@@ -215,12 +246,12 @@ export function aggregateDeyeClusterPower(rows, { keepDistinctPower = false } = 
     }
     if (!keepDistinctPower) {
       const tupleKey = [
-        row?.batteryPowerW ?? 'n',
-        row?.loadPowerW ?? 'n',
-        row?.pvPowerW ?? 'n',
-        row?.gridPowerW ?? 'n',
-        row?.gridFrequencyHz ?? 'n',
-      ].join('|');
+        row?.batteryPowerW ?? "n",
+        row?.loadPowerW ?? "n",
+        row?.pvPowerW ?? "n",
+        row?.gridPowerW ?? "n",
+        row?.gridFrequencyHz ?? "n",
+      ].join("|");
       if (seenTuple.has(tupleKey)) continue;
       seenTuple.add(tupleKey);
     }
@@ -229,17 +260,20 @@ export function aggregateDeyeClusterPower(rows, { keepDistinctPower = false } = 
   if (uniqRows.length === 0) return null;
   return {
     rows: uniqRows,
-    batteryPowerW: _sumEssPowerField(uniqRows, 'batteryPowerW', false),
-    loadPowerW: _sumEssPowerField(uniqRows, 'loadPowerW', true),
-    pvPowerW: _sumEssPowerField(uniqRows, 'pvPowerW', true),
-    gridPowerW: _sumEssPowerField(uniqRows, 'gridPowerW', false),
+    batteryPowerW: _sumEssPowerField(uniqRows, "batteryPowerW", false),
+    loadPowerW: _sumEssPowerField(uniqRows, "loadPowerW", true),
+    pvPowerW: _sumEssPowerField(uniqRows, "pvPowerW", true),
+    gridPowerW: _sumEssPowerField(uniqRows, "gridPowerW", false),
   };
 }
 
 /** Same scaling as formatPower but digits only (no MW/kW suffix) — compact header / EV hints. */
 export function formatPowerValueOnly(watts, bcp47) {
-  if (watts == null || !Number.isFinite(watts)) return '—';
-  const nf = new Intl.NumberFormat(bcp47, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (watts == null || !Number.isFinite(watts)) return "—";
+  const nf = new Intl.NumberFormat(bcp47, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
   if (watts >= 1_000_000) return nf.format(watts / 1_000_000);
   return nf.format(watts / 1000);
 }
@@ -252,7 +286,10 @@ export function formatPowerKwInteger(watts) {
 
 export function formatUsdt(value, bcp47) {
   if (value == null || !Number.isFinite(value)) return null;
-  const nf = new Intl.NumberFormat(bcp47, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const nf = new Intl.NumberFormat(bcp47, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
   return `+${nf.format(Math.max(0, value))}`;
 }
 
@@ -266,7 +303,13 @@ export function lineEndInset(x1, y1, x2, y2, inset) {
   return { x: x2 - ux * clamped, y: y2 - uy * clamped };
 }
 
-export function lineCenteredBetween(nodeX, nodeY, hubX, hubY, inset = LINE_EDGE_INSET) {
+export function lineCenteredBetween(
+  nodeX,
+  nodeY,
+  hubX,
+  hubY,
+  inset = LINE_EDGE_INSET,
+) {
   const dx = hubX - nodeX;
   const dy = hubY - nodeY;
   const len = Math.hypot(dx, dy) || 1;
@@ -315,7 +358,7 @@ export function edgeInsetPx(containerW, options = {}) {
 export function computeWideGeometry(containerW, options = {}) {
   const w = Math.max(containerW, 1);
   const insetPx = edgeInsetPx(w, options);
-  const toVB = px => (400 * px) / w;
+  const toVB = (px) => (400 * px) / w;
   const cx = 200;
   const cy = 200;
   const nwWide = toVB(insetPx);
@@ -342,7 +385,12 @@ export function computeWideGeometry(containerW, options = {}) {
   const essLine = lineCenteredBetween(ess.x, ess.y, cx, cy);
   const essLineCharging = lineCenteredBetween(cx, cy, ess.x, ess.y);
   const minerLine = lineCenteredBetween(cx, cy, miner.x, miner.y);
-  const consumptionLine = lineCenteredBetween(cx, cy, consumption.x, consumption.y);
+  const consumptionLine = lineCenteredBetween(
+    cx,
+    cy,
+    consumption.x,
+    consumption.y,
+  );
 
   return {
     solarLine,
@@ -359,8 +407,14 @@ export function computeWideGeometry(containerW, options = {}) {
 export function computeSimulatedSources(consumptionMw, liveMinerW) {
   const now = new Date();
   const { month, hour, hourFloat } = getKyivWallClock(now);
-  const consumptionW = consumptionMw != null && Number.isFinite(consumptionMw) ? consumptionMw * 1e6 : 0;
-  const useLiveMiner = liveMinerW != null && Number.isFinite(liveMinerW) && liveMinerW >= 0 ? liveMinerW : null;
+  const consumptionW =
+    consumptionMw != null && Number.isFinite(consumptionMw)
+      ? consumptionMw * 1e6
+      : 0;
+  const useLiveMiner =
+    liveMinerW != null && Number.isFinite(liveMinerW) && liveMinerW >= 0
+      ? liveMinerW
+      : null;
 
   const isPvHours = isKyivPvHours(month, hourFloat);
   const essDischarging = hour >= 18 && hour <= 21;
@@ -384,11 +438,17 @@ export function computeSimulatedSources(consumptionMw, liveMinerW) {
     gridW = NIGHT_GRID_TO_ESS_W + Math.max(0, consumptionW);
   } else if (consumptionW > 0 || isPvHours) {
     if (isPvHours) {
-      const solarPeak = Math.min((consumptionW || 50000) * 1.3, MAX_SOLAR_POWER_W);
+      const solarPeak = Math.min(
+        (consumptionW || 50000) * 1.3,
+        MAX_SOLAR_POWER_W,
+      );
       const h = hourFloat;
       const noon = 13;
       const spread = 5;
-      solarW = Math.min(MAX_SOLAR_POWER_W, Math.max(0, solarPeak * Math.exp(-(((h - noon) / spread) ** 2))));
+      solarW = Math.min(
+        MAX_SOLAR_POWER_W,
+        Math.max(0, solarPeak * Math.exp(-(((h - noon) / spread) ** 2))),
+      );
       minerW = solarW * MIN_SOLAR_TO_MINER_PCT;
     }
     if (useLiveMiner != null) minerW = useLiveMiner;
@@ -401,12 +461,18 @@ export function computeSimulatedSources(consumptionMw, liveMinerW) {
         essW = essSupply;
         gridW = Math.max(0, consumptionW - solarAfterMiner - essSupply);
       } else if (isPvHours && solarW > 0) {
-        const minEssCharge = Math.min(solarW * MIN_SOLAR_TO_ESS_PCT, MAX_ESS_POWER_W);
+        const minEssCharge = Math.min(
+          solarW * MIN_SOLAR_TO_ESS_PCT,
+          MAX_ESS_POWER_W,
+        );
         const solarForEvAndEss = solarAfterMiner - minEssCharge;
 
         if (solarForEvAndEss >= consumptionW) {
           const excess = solarForEvAndEss - consumptionW;
-          const additionalToEss = Math.min(excess, MAX_ESS_POWER_W - minEssCharge);
+          const additionalToEss = Math.min(
+            excess,
+            MAX_ESS_POWER_W - minEssCharge,
+          );
           essW = -(minEssCharge + additionalToEss);
           gridW = -Math.max(0, excess - additionalToEss);
         } else {
@@ -454,6 +520,6 @@ export function pickClusterSocPercent(rows) {
   }
   if (socs.length === 0) return null;
   const first = socs[0];
-  if (socs.every(s => Math.abs(s - first) < 0.05)) return first;
+  if (socs.every((s) => Math.abs(s - first) < 0.05)) return first;
   return socs.reduce((a, b) => a + b, 0) / socs.length;
 }

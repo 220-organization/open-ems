@@ -458,7 +458,10 @@ export default function PlantsCrud({ t, token, onLogout }) {
                       list.some((src) => selectedKeys.has(memberKey(src))),
                     )
                     .map(([location, list]) => (
-                      <div key={`loc:${location}`} className={styles.evPortChip}>
+                      <div
+                        key={`loc:${location}`}
+                        className={styles.evPortChip}
+                      >
                         <span>
                           {location}
                           <span className={styles.muted}>
@@ -487,10 +490,7 @@ export default function PlantsCrud({ t, token, onLogout }) {
                       <div key={memberKey(m)} className={styles.evPortChip}>
                         <span>
                           {m.label || `#${m.sourceId}`}
-                          <span className={styles.muted}>
-                            {" "}
-                            · {m.sourceId}
-                          </span>
+                          <span className={styles.muted}> · {m.sourceId}</span>
                         </span>
                         <button
                           type="button"
