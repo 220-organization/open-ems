@@ -125,6 +125,8 @@
   "ubetterStrategySubmit": "Submit",
   "ubetterStrategySubmitting": "Submitting…",
   "ubetterStrategyConfirm": "Apply {{strategy}}, charge {{charge}} kW, discharge {{discharge}} kW?",
+  "ubetterStrategyConfirmDischarge": "Discharge to {{to}}% SoC and apply {{strategy}}, charge {{charge}} kW, discharge {{discharge}} kW?",
+  "ubetterStrategyConfirmCharge": "Charge to {{to}}% SoC and apply {{strategy}}, charge {{charge}} kW, discharge {{discharge}} kW?",
   "ubetterStrategyApplied": "Strategy and power limits sent to Ubetter cloud.",
   "ubetterStrategyError": "Could not apply strategy",
   "ubetterStrategyInvalidPower": "Enter charge and discharge power from 1 to 500 kW.",

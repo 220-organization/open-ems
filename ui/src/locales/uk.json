@@ -125,6 +125,8 @@
   "ubetterStrategySubmit": "Надіслати",
   "ubetterStrategySubmitting": "Надсилання…",
   "ubetterStrategyConfirm": "Застосувати {{strategy}}, заряд {{charge}} кВт, розряд {{discharge}} кВт?",
+  "ubetterStrategyConfirmDischarge": "Розрядити до {{to}}% SoC і застосувати {{strategy}}, заряд {{charge}} кВт, розряд {{discharge}} кВт?",
+  "ubetterStrategyConfirmCharge": "Зарядити до {{to}}% SoC і застосувати {{strategy}}, заряд {{charge}} кВт, розряд {{discharge}} кВт?",
   "ubetterStrategyApplied": "Стратегію та ліміти потужності надіслано в Ubetter cloud.",
   "ubetterStrategyError": "Не вдалося застосувати стратегію",
   "ubetterStrategyInvalidPower": "Вкажіть потужність заряду і розряду від 1 до 500 кВт.",

@@ -2447,6 +2447,24 @@ function ubetterKwText(value, fallback) {
   return fallback;
 }
 
+function ubetterStrategyOptionLabel(t, code) {
+  return `${code} · ${t(`ubetterStrategy${code}`)}`;
+}
+
+function ubetterStrategyFormFromLive(live) {
+  const view = ubetterStrategyView(live);
+  const code =
+    view.strategy != null && Number.isFinite(Number(view.strategy))
+      ? String(Math.round(Number(view.strategy)))
+      : "3";
+  return {
+    code,
+    charge: ubetterKwText(view.chargePower, "50"),
+    discharge: ubetterKwText(view.dischargePower, "50"),
+    slots: view.slots,
+  };
+}
+
 function ubetterPowerKwOrNull(raw) {
   const n = Number(
     String(raw ?? "")
@@ -4207,6 +4225,7 @@ export default function PowerFlowPage({
   const [ubetterDischargePowerKw, setUbetterDischargePowerKw] = useState("50");
   const [ubetterStrategySlots, setUbetterStrategySlots] = useState([]);
   const [ubetterStrategyBaseline, setUbetterStrategyBaseline] = useState(null);
+  const [ubetterPendingCommand, setUbetterPendingCommand] = useState(null);
   const [ubetterStrategyLoading, setUbetterStrategyLoading] = useState(false);
   const [ubetterStrategyBusy, setUbetterStrategyBusy] = useState(false);
   const [ubetterStrategyConfirmOpen, setUbetterStrategyConfirmOpen] =
@@ -6832,6 +6851,19 @@ export default function PowerFlowPage({
         lastData = data;
         lastVerified = await fetchUbetterRunStrategy(sn);
       }
+      const verifiedLive = lastVerified?.data?.strategy;
+      if (verifiedLive && typeof verifiedLive === "object") {
+        const form = ubetterStrategyFormFromLive(verifiedLive);
+        setUbetterStrategyCode(form.code);
+        setUbetterChargePowerKw(form.charge);
+        setUbetterDischargePowerKw(form.discharge);
+        setUbetterStrategySlots(form.slots);
+        setUbetterStrategyBaseline({
+          strategy: form.code,
+          charge: form.charge,
+          discharge: form.discharge,
+        });
+      }
       const from =
         lastData?.startSoc != null && Number.isFinite(Number(lastData.startSoc))
           ? inverterSocFmt.format(Number(lastData.startSoc))
@@ -6919,6 +6951,19 @@ export default function PowerFlowPage({
         lastData = data;
         lastVerified = await fetchUbetterRunStrategy(sn);
       }
+      const verifiedLive = lastVerified?.data?.strategy;
+      if (verifiedLive && typeof verifiedLive === "object") {
+        const form = ubetterStrategyFormFromLive(verifiedLive);
+        setUbetterStrategyCode(form.code);
+        setUbetterChargePowerKw(form.charge);
+        setUbetterDischargePowerKw(form.discharge);
+        setUbetterStrategySlots(form.slots);
+        setUbetterStrategyBaseline({
+          strategy: form.code,
+          charge: form.charge,
+          discharge: form.discharge,
+        });
+      }
       const from =
         lastData?.startSoc != null && Number.isFinite(Number(lastData.startSoc))
           ? inverterSocFmt.format(Number(lastData.startSoc))
@@ -6981,8 +7026,12 @@ export default function PowerFlowPage({
         return;
       }
       setDischarge2Feedback("");
-      setUbetterCommandPassword("");
-      setUbetterCommandPasswordError("");
+      if (selUbetterSn) {
+        setUbetterPendingCommand((prev) =>
+          prev === "discharge" ? null : "discharge",
+        );
+        return;
+      }
       setDischargeConfirmOpen(true);
       return;
     }
@@ -7024,6 +7073,7 @@ export default function PowerFlowPage({
     essSocPercent,
     dischargeSocDeltaPct,
     inverterSocFmt,
+    selUbetterSn,
     t,
   ]);
 
@@ -7049,8 +7099,12 @@ export default function PowerFlowPage({
         return;
       }
       setDischarge2Feedback("");
-      setUbetterCommandPassword("");
-      setUbetterCommandPasswordError("");
+      if (selUbetterSn) {
+        setUbetterPendingCommand((prev) =>
+          prev === "charge" ? null : "charge",
+        );
+        return;
+      }
       setChargeConfirmOpen(true);
       return;
     }
@@ -7085,6 +7139,7 @@ export default function PowerFlowPage({
     essSocHasKey,
     essSocPercent,
     chargeSocDeltaPct,
+    selUbetterSn,
     t,
   ]);
 
@@ -7389,12 +7444,7 @@ export default function PowerFlowPage({
 
   const confirmDischargeFromModal = useCallback(() => {
     if (ubetterToolbarSns.length && !deyeToolbarPrimarySn) {
-      if (ubetterCommandPassword.trim() !== UBETTER_COMMAND_PASSWORD) {
-        setUbetterCommandPasswordError(t("ubetterCommandPasswordWrong"));
-        return;
-      }
       setDischarge2Feedback("");
-      setUbetterCommandPasswordError("");
       setDischargeConfirmOpen(false);
       setDeyeCommandModal({
         phase: "loading",
@@ -7448,7 +7498,6 @@ export default function PowerFlowPage({
     executeUbetterDischarge,
     ubetterToolbarSns,
     deyeToolbarPrimarySn,
-    ubetterCommandPassword,
     selInverterPinRequired,
     dischargeConfirmPin,
     cachedWritePin,
@@ -7462,12 +7511,7 @@ export default function PowerFlowPage({
 
   const confirmChargeFromModal = useCallback(() => {
     if (ubetterToolbarSns.length && !deyeToolbarPrimarySn) {
-      if (ubetterCommandPassword.trim() !== UBETTER_COMMAND_PASSWORD) {
-        setUbetterCommandPasswordError(t("ubetterCommandPasswordWrong"));
-        return;
-      }
       setDischarge2Feedback("");
-      setUbetterCommandPasswordError("");
       setChargeConfirmOpen(false);
       setDeyeCommandModal({
         phase: "loading",
@@ -7521,7 +7565,6 @@ export default function PowerFlowPage({
     executeUbetterCharge,
     ubetterToolbarSns,
     deyeToolbarPrimarySn,
-    ubetterCommandPassword,
     selInverterPinRequired,
     chargeConfirmPin,
     cachedWritePin,
@@ -7676,6 +7719,7 @@ export default function PowerFlowPage({
 
   useEffect(() => {
     const sn = selUbetterSn?.trim();
+    setUbetterPendingCommand(null);
     if (!sn) {
       setUbetterStrategyLoading(false);
       setUbetterStrategySlots([]);
@@ -7689,21 +7733,15 @@ export default function PowerFlowPage({
         if (cancelled) return;
         const live = res.data?.strategy;
         if (live && typeof live === "object") {
-          const view = ubetterStrategyView(live);
-          const code =
-            view.strategy != null && Number.isFinite(Number(view.strategy))
-              ? String(Math.round(Number(view.strategy)))
-              : "3";
-          const charge = ubetterKwText(view.chargePower, "50");
-          const discharge = ubetterKwText(view.dischargePower, "50");
-          setUbetterStrategyCode(code);
-          setUbetterChargePowerKw(charge);
-          setUbetterDischargePowerKw(discharge);
-          setUbetterStrategySlots(view.slots);
+          const form = ubetterStrategyFormFromLive(live);
+          setUbetterStrategyCode(form.code);
+          setUbetterChargePowerKw(form.charge);
+          setUbetterDischargePowerKw(form.discharge);
+          setUbetterStrategySlots(form.slots);
           setUbetterStrategyBaseline({
-            strategy: code,
-            charge,
-            discharge,
+            strategy: form.code,
+            charge: form.charge,
+            discharge: form.discharge,
           });
         }
       } finally {
@@ -7715,12 +7753,15 @@ export default function PowerFlowPage({
     };
   }, [selUbetterSn]);
 
-  const ubetterStrategyDirty =
+  const ubetterStrategyFormDirty =
     ubetterStrategyBaseline != null &&
     (ubetterStrategyCode !== ubetterStrategyBaseline.strategy ||
       String(ubetterChargePowerKw) !== String(ubetterStrategyBaseline.charge) ||
       String(ubetterDischargePowerKw) !==
         String(ubetterStrategyBaseline.discharge));
+
+  const ubetterStrategyDirty =
+    ubetterStrategyFormDirty || ubetterPendingCommand != null;
 
   const requestUbetterStrategySubmit = useCallback(() => {
     if (ubetterStrategyBusy || ubetterStrategyLoading) return;
@@ -7800,27 +7841,15 @@ export default function PowerFlowPage({
       const verified = await fetchUbetterRunStrategy(sn);
       const live = verified.data?.strategy;
       if (live && typeof live === "object") {
-        const view = ubetterStrategyView(live);
-        const code =
-          view.strategy != null
-            ? String(Math.round(Number(view.strategy)))
-            : String(strategy);
-        const nextCharge = ubetterKwText(
-          view.chargePower,
-          String(charge ?? ""),
-        );
-        const nextDischarge = ubetterKwText(
-          view.dischargePower,
-          String(discharge ?? ""),
-        );
-        setUbetterStrategyCode(code);
-        setUbetterChargePowerKw(nextCharge);
-        setUbetterDischargePowerKw(nextDischarge);
-        setUbetterStrategySlots(view.slots);
+        const form = ubetterStrategyFormFromLive(live);
+        setUbetterStrategyCode(form.code);
+        setUbetterChargePowerKw(form.charge);
+        setUbetterDischargePowerKw(form.discharge);
+        setUbetterStrategySlots(form.slots);
         setUbetterStrategyBaseline({
-          strategy: code,
-          charge: nextCharge,
-          discharge: nextDischarge,
+          strategy: form.code,
+          charge: form.charge,
+          discharge: form.discharge,
         });
       }
       return {
@@ -7853,28 +7882,64 @@ export default function PowerFlowPage({
     }
     setUbetterCommandPasswordError("");
     setUbetterStrategyConfirmOpen(false);
+    const pending = ubetterPendingCommand;
+    const sendStrategy = ubetterStrategyFormDirty || pending == null;
     setDeyeCommandModal({
       phase: "loading",
-      kind: "strategy",
+      kind: pending || "strategy",
       provider: "ubetter",
     });
     void (async () => {
-      const out = await executeUbetterStrategySubmit();
+      let out = null;
+      if (sendStrategy) {
+        out = await executeUbetterStrategySubmit();
+        if (out == null) {
+          setDeyeCommandModal(null);
+          return;
+        }
+        if (!out.ok) {
+          setDeyeCommandModal({
+            phase: "result",
+            kind: "strategy",
+            provider: "ubetter",
+            ok: false,
+            message: out.message,
+            cloudOutput: out.cloudOutput ?? null,
+          });
+          return;
+        }
+      }
+      if (pending === "discharge") {
+        out = await executeUbetterDischarge();
+      } else if (pending === "charge") {
+        out = await executeUbetterCharge();
+      }
       if (out == null) {
         setDeyeCommandModal(null);
         return;
       }
-      if (out.ok) setUbetterEventsReload((n) => n + 1);
+      if (out.ok) {
+        setUbetterPendingCommand(null);
+        setUbetterEventsReload((n) => n + 1);
+      }
       setDeyeCommandModal({
         phase: "result",
-        kind: "strategy",
+        kind: pending || "strategy",
         provider: "ubetter",
         ok: out.ok,
         message: out.message,
         cloudOutput: out.cloudOutput ?? null,
       });
     })();
-  }, [ubetterCommandPassword, executeUbetterStrategySubmit, t]);
+  }, [
+    ubetterCommandPassword,
+    executeUbetterStrategySubmit,
+    executeUbetterDischarge,
+    executeUbetterCharge,
+    ubetterPendingCommand,
+    ubetterStrategyFormDirty,
+    t,
+  ]);
 
   useEffect(() => {
     if (!dischargeConfirmOpen) return undefined;
@@ -10164,6 +10229,9 @@ export default function PowerFlowPage({
                                     type="button"
                                     className="pf-discharge-btn pf-discharge-go-btn"
                                     onClick={requestDischarge2Pct}
+                                    aria-pressed={
+                                      ubetterPendingCommand === "discharge"
+                                    }
                                     disabled={
                                       dischargeGoDisabledInsufficientSoc ||
                                       (Boolean(selUbetterSn) &&
@@ -10203,6 +10271,9 @@ export default function PowerFlowPage({
                                     type="button"
                                     className="pf-discharge-btn pf-discharge-go-btn pf-charge-go-btn"
                                     onClick={requestCharge2Pct}
+                                    aria-pressed={
+                                      ubetterPendingCommand === "charge"
+                                    }
                                     disabled={
                                       ubetterLiveLoading || !essSocHasKey
                                     }
@@ -10305,7 +10376,7 @@ export default function PowerFlowPage({
                                             key={code}
                                             value={String(code)}
                                           >
-                                            {t(`ubetterStrategy${code}`)}
+                                            {ubetterStrategyOptionLabel(t, code)}
                                           </option>
                                         ))}
                                       </select>
@@ -10323,10 +10394,7 @@ export default function PowerFlowPage({
                                         value={ubetterChargePowerKw}
                                         disabled={
                                           ubetterStrategyLoading ||
-                                          ubetterStrategyBusy ||
-                                          !ubetterStrategyHasChargePower(
-                                            ubetterStrategyCode,
-                                          )
+                                          ubetterStrategyBusy
                                         }
                                         aria-label={t("ubetterChargePowerAria")}
                                         onChange={(e) =>
@@ -10350,10 +10418,7 @@ export default function PowerFlowPage({
                                         value={ubetterDischargePowerKw}
                                         disabled={
                                           ubetterStrategyLoading ||
-                                          ubetterStrategyBusy ||
-                                          !ubetterStrategyHasDischargePower(
-                                            ubetterStrategyCode,
-                                          )
+                                          ubetterStrategyBusy
                                         }
                                         aria-label={t(
                                           "ubetterDischargePowerAria",
@@ -11139,34 +11204,6 @@ export default function PowerFlowPage({
                     ),
                   })}
                 </p>
-                {ubetterToolbarSns.length && !deyeToolbarPrimarySn ? (
-                  <div className="pf-modal-pin-row">
-                    <label
-                      htmlFor="pf-discharge-ubetter-password"
-                      className="pf-modal-pin-label"
-                    >
-                      {t("ubetterCommandPasswordLabel")}
-                    </label>
-                    <input
-                      id="pf-discharge-ubetter-password"
-                      type="password"
-                      autoComplete="new-password"
-                      className="pf-modal-pin-input"
-                      value={ubetterCommandPassword}
-                      onChange={(e) => {
-                        setUbetterCommandPassword(e.target.value);
-                        if (ubetterCommandPasswordError)
-                          setUbetterCommandPasswordError("");
-                      }}
-                      aria-label={t("ubetterCommandPasswordLabel")}
-                    />
-                    {ubetterCommandPasswordError ? (
-                      <p className="pf-modal-pin-error" role="alert">
-                        {ubetterCommandPasswordError}
-                      </p>
-                    ) : null}
-                  </div>
-                ) : null}
                 {selInverterPinRequired && !cachedWritePin ? (
                   <div className="pf-modal-pin-row">
                     <label
@@ -11199,11 +11236,6 @@ export default function PowerFlowPage({
                     type="button"
                     className="pf-modal-btn pf-modal-btn--primary"
                     onClick={confirmDischargeFromModal}
-                    disabled={
-                      Boolean(
-                        ubetterToolbarSns.length && !deyeToolbarPrimarySn,
-                      ) && !ubetterCommandPassword.trim()
-                    }
                   >
                     {t("dischargeConfirmOk")}
                   </button>
@@ -11235,34 +11267,6 @@ export default function PowerFlowPage({
                     ),
                   })}
                 </p>
-                {ubetterToolbarSns.length && !deyeToolbarPrimarySn ? (
-                  <div className="pf-modal-pin-row">
-                    <label
-                      htmlFor="pf-charge-ubetter-password"
-                      className="pf-modal-pin-label"
-                    >
-                      {t("ubetterCommandPasswordLabel")}
-                    </label>
-                    <input
-                      id="pf-charge-ubetter-password"
-                      type="password"
-                      autoComplete="new-password"
-                      className="pf-modal-pin-input"
-                      value={ubetterCommandPassword}
-                      onChange={(e) => {
-                        setUbetterCommandPassword(e.target.value);
-                        if (ubetterCommandPasswordError)
-                          setUbetterCommandPasswordError("");
-                      }}
-                      aria-label={t("ubetterCommandPasswordLabel")}
-                    />
-                    {ubetterCommandPasswordError ? (
-                      <p className="pf-modal-pin-error" role="alert">
-                        {ubetterCommandPasswordError}
-                      </p>
-                    ) : null}
-                  </div>
-                ) : null}
                 {selInverterPinRequired && !cachedWritePin ? (
                   <div className="pf-modal-pin-row">
                     <label
@@ -11295,11 +11299,6 @@ export default function PowerFlowPage({
                     type="button"
                     className="pf-modal-btn pf-modal-btn--primary pf-modal-btn--charge"
                     onClick={confirmChargeFromModal}
-                    disabled={
-                      Boolean(
-                        ubetterToolbarSns.length && !deyeToolbarPrimarySn,
-                      ) && !ubetterCommandPassword.trim()
-                    }
                   >
                     {t("chargeConfirmOk")}
                   </button>
@@ -11325,11 +11324,42 @@ export default function PowerFlowPage({
                   id="pf-ubetter-strategy-confirm-title"
                   className="pf-modal-message"
                 >
-                  {t("ubetterStrategyConfirm", {
-                    strategy: t(`ubetterStrategy${ubetterStrategyCode}`),
-                    charge: ubetterChargePowerKw,
-                    discharge: ubetterDischargePowerKw,
-                  })}
+                  {ubetterPendingCommand === "discharge"
+                    ? t("ubetterStrategyConfirmDischarge", {
+                        to: inverterSocFmt.format(
+                          Math.round(Number(dischargeSocDeltaPct)),
+                        ),
+                        strategy: ubetterStrategyOptionLabel(
+                          t,
+                          ubetterStrategyCode,
+                        ),
+                        charge: ubetterChargePowerKw,
+                        discharge: ubetterDischargePowerKw,
+                      })
+                    : ubetterPendingCommand === "charge"
+                      ? t("ubetterStrategyConfirmCharge", {
+                          to: inverterSocFmt.format(
+                            Math.min(
+                              100,
+                              Number(essSocPercent) +
+                                Number(chargeSocDeltaPct),
+                            ),
+                          ),
+                          strategy: ubetterStrategyOptionLabel(
+                            t,
+                            ubetterStrategyCode,
+                          ),
+                          charge: ubetterChargePowerKw,
+                          discharge: ubetterDischargePowerKw,
+                        })
+                      : t("ubetterStrategyConfirm", {
+                          strategy: ubetterStrategyOptionLabel(
+                            t,
+                            ubetterStrategyCode,
+                          ),
+                          charge: ubetterChargePowerKw,
+                          discharge: ubetterDischargePowerKw,
+                        })}
                 </p>
                 <div className="pf-modal-pin-row">
                   <label

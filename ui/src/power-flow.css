@@ -1176,17 +1176,10 @@ select.pf-power-limit-select {
 }
 
 select.pf-ubetter-strategy-select {
-  min-width: 9.5rem;
+  min-width: 16.5rem;
 }
 
 .pf-ubetter-strategy-submit.pf-discharge-go-btn {
-  border-color: var(--pf-pink, #fc019b);
-}
-
-.pf-grid-discharge-actions--header
-  .pf-ubetter-strategy-submit--dirty:not(:disabled) {
-  background: var(--pf-pink, #fc019b);
-  color: #fff;
   border-color: var(--pf-pink, #fc019b);
 }
 
@@ -3219,6 +3212,16 @@ a.pf-node {
   .pf-discharge-go-btn:not(.pf-charge-go-btn):hover:not(:disabled) {
   border-color: rgba(120, 185, 245, 0.95);
   background: var(--pf-surface-elev);
+}
+
+.pf-grid-discharge-actions--header
+  .pf-ubetter-strategy-submit--dirty:not(:disabled),
+.pf-grid-discharge-actions--header
+  .pf-ubetter-strategy-submit--dirty:hover:not(:disabled) {
+  background: var(--pf-pink, #fc019b);
+  color: #fff;
+  border-color: var(--pf-pink, #fc019b);
+  box-shadow: 0 0 0 3px rgba(252, 1, 155, 0.45);
 }
 
 .pf-grid-discharge-actions--header .pf-discharge-go-btn:focus-visible {
@@ -5344,6 +5347,18 @@ a.pf-node {
   .pf-discharge-go-btn:not(.pf-charge-go-btn):hover:not(:disabled) {
   border-color: rgba(46, 120, 196, 0.95);
   background: rgba(46, 120, 196, 0.06);
+}
+
+[data-theme="light"]
+  .pf-grid-discharge-actions--header
+  .pf-ubetter-strategy-submit--dirty:not(:disabled),
+[data-theme="light"]
+  .pf-grid-discharge-actions--header
+  .pf-ubetter-strategy-submit--dirty:hover:not(:disabled) {
+  background: var(--pf-pink, #fc019b);
+  color: #fff;
+  border-color: var(--pf-pink, #fc019b);
+  box-shadow: 0 0 0 3px rgba(252, 1, 155, 0.45);
 }
 
 [data-theme="light"] .pf-charge-go-btn.pf-discharge-go-btn {
