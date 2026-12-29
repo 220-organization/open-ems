@@ -5555,6 +5555,7 @@ export default function PowerFlowPage({
               gridMeasuredW != null && Number.isFinite(Number(gridMeasuredW))
                 ? Number(gridMeasuredW)
                 : null,
+            gridMeterMissing: data.gridMeterMissing === true,
             loadPowerW:
               loadW != null && Number.isFinite(Number(loadW))
                 ? Math.max(0, Number(loadW))
@@ -6347,6 +6348,8 @@ export default function PowerFlowPage({
   /** Plant hub: solar + grid + battery = load + EV. */
   const plantBalance = (() => {
     if (!selPlantId || !plantLive) return null;
+    // No cabinet meter reading: show "no data" instead of a made-up balance.
+    if (plantLive.gridMeterMissing) return null;
     const solarW =
       plantLive.pvPowerW != null && Number.isFinite(plantLive.pvPowerW)
         ? Math.max(0, plantLive.pvPowerW)
@@ -9329,6 +9332,7 @@ export default function PowerFlowPage({
                         </span>
                         {(selInverterSn ||
                           selUbetterSn ||
+                          selPlantId ||
                           selGridlabDeviceId) &&
                         essSocPercent != null &&
                         Number.isFinite(essSocPercent) ? (

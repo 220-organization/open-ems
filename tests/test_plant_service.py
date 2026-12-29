@@ -1,10 +1,15 @@
 """Plant aggregation helpers (weighted SoC + optional sum)."""
 
 import asyncio
+from types import SimpleNamespace
 
+from app.deye_api import _battery_voltage_v_from_data_list
+from app.deye_voltage_soc import soc_percent_from_voltage
 from app.plant_service import (
     _fetch_member_power,
     _sum_optional,
+    cabinet_hourly_load_kwh,
+    get_plant_power_flow,
     plant_kirchhoff_balance,
     weighted_soc,
 )
@@ -70,6 +75,121 @@ def test_plant_kirchhoff_splits_ev_out_of_hub_load():
     assert load_w == 2700.0
     assert grid_w == 2000.0
     assert 1000.0 + grid_w + 500.0 == load_w + 800.0
+
+
+def _plant_power_flow(monkeypatch, readings):
+    """Run get_plant_power_flow with fixed member readings keyed by provider."""
+    members = [
+        SimpleNamespace(id=i, provider=p, source_id=p, label=p, capacity_kwh=None)
+        for i, p in enumerate(readings)
+    ]
+
+    async def fake_get_plant(db, plant_id, *, include_members=True):
+        return SimpleNamespace(id=plant_id, name="VHU", enabled=True, members=members)
+
+    async def fake_fetch(provider, source_id):
+        return readings[provider]
+
+    monkeypatch.setattr("app.plant_service.get_plant", fake_get_plant)
+    monkeypatch.setattr("app.plant_service._fetch_member_power", fake_fetch)
+    return asyncio.run(get_plant_power_flow(None, 2))
+
+
+_CABINET = {
+    "ok": True,
+    "pvPowerW": 0.0,
+    "gridPowerW": 24410.0,
+    "loadPowerW": 23790.0,
+    "batteryPowerW": 0.0,
+    "socPercent": 86.0,
+}
+_HUAWEI_SOLAR = {"ok": True, "pvPowerW": 5600.0, "gridPowerW": -10976.0, "loadPowerW": 0.0}
+
+
+def test_cabinet_is_the_only_grid_meter_next_to_huawei(monkeypatch):
+    body = _plant_power_flow(
+        monkeypatch,
+        {
+            "ubetter": _CABINET,
+            "huawei": _HUAWEI_SOLAR,
+            "ev": {"ok": True, "loadPowerW": 4000.0, "evPowerW": 4000.0},
+        },
+    )
+    assert body["gridPowerW"] == 24410.0
+    assert body["pvPowerW"] == 5600.0
+    assert body["evPowerW"] == 4000.0
+    assert body["loadPowerW"] == 24410.0 + 5600.0 - 4000.0
+    assert body["gridMeterMissing"] is False
+
+
+def test_missing_cabinet_reading_leaves_grid_and_load_unknown(monkeypatch):
+    body = _plant_power_flow(
+        monkeypatch,
+        {"ubetter": {"ok": False, "reason": "rate_limit"}, "huawei": _HUAWEI_SOLAR},
+    )
+    assert body["gridMeterMissing"] is True
+    assert body["gridPowerW"] is None
+    assert body["loadPowerW"] is None
+    assert body["pvPowerW"] == 5600.0
+
+
+def test_huawei_meter_is_used_when_there_is_no_cabinet(monkeypatch):
+    body = _plant_power_flow(
+        monkeypatch, {"huawei": {**_HUAWEI_SOLAR, "gridPowerW": 2000.0}}
+    )
+    assert body["gridPowerW"] == 2000.0
+    assert body["loadPowerW"] == 7600.0
+    assert body["gridMeterMissing"] is False
+
+
+def test_cabinet_hourly_load_adds_solar_and_removes_ev():
+    load = [10.0, 10.0, 10.0, None] + [None] * 20
+    pv = [2.0, None, 2.0, 5.0] + [None] * 20
+    ev = [3.0, None, 30.0, 1.0] + [None] * 20
+    out = cabinet_hourly_load_kwh(load, pv, ev)
+    assert out[:4] == [9.0, 10.0, 12.0, None]
+
+
+def test_voltage_soc_is_linear_and_clamped():
+    sn = "2605200547"
+    assert soc_percent_from_voltage(sn, 680.0) == 0.0
+    assert soc_percent_from_voltage(sn, 735.0) == 50.0
+    assert soc_percent_from_voltage(sn, 790.0) == 100.0
+    assert soc_percent_from_voltage(sn, 650.0) == 0.0
+    assert soc_percent_from_voltage(sn, 800.0) == 100.0
+    # No reading or a disconnected pack is unknown, not empty.
+    assert soc_percent_from_voltage(sn, None) is None
+    assert soc_percent_from_voltage(sn, 0.0) is None
+    assert soc_percent_from_voltage("2410102121", 735.0) is None
+
+
+def test_battery_voltage_ignores_the_second_input():
+    rows = [
+        {"key": "BatteryVoltage2", "value": "0.00"},
+        {"key": "BatteryVoltage", "value": "769.60"},
+    ]
+    assert _battery_voltage_v_from_data_list(rows) == 769.6
+    assert _battery_voltage_v_from_data_list(rows[:1]) is None
+
+
+def test_deye_member_soc_source(monkeypatch):
+    async def fake_live(sn):
+        return 130.0, 1100.0, 2570.0, 4500.0, 50.0, None, False
+
+    async def fake_voltage(sn):
+        return 769.6
+
+    async def fake_reported_soc(sn):
+        return 0.0
+
+    monkeypatch.setattr("app.deye_api.deye_configured", lambda: True)
+    monkeypatch.setattr("app.deye_api.get_live_metrics_with_source_cached", fake_live)
+    monkeypatch.setattr("app.deye_api.get_device_battery_voltage_v", fake_voltage)
+    monkeypatch.setattr("app.deye_api.get_display_soc_percent_cached", fake_reported_soc)
+    mds = asyncio.run(_fetch_member_power("deye", "2605200547"))
+    other = asyncio.run(_fetch_member_power("deye", "2410102121"))
+    assert round(mds["socPercent"], 1) == 81.5
+    assert other["socPercent"] == 0.0
 
 
 def test_huawei_member_maps_ess_soc_percent(monkeypatch):

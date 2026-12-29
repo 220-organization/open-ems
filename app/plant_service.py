@@ -56,6 +56,37 @@ def plant_kirchhoff_balance(
     return load_w, grid_w
 
 
+def _provider(value: Any) -> str:
+    return str(value or "").strip().lower()
+
+
+def cabinet_meters_grid(providers: list[Any]) -> bool:
+    """True when a Ubetter cabinet is the site grid meter for this plant.
+
+    A Huawei meter in the same plant sits behind the cabinet, so adding both counts the
+    same power twice. Huawei then contributes solar only.
+    """
+    return any(_provider(p) == "ubetter" for p in providers)
+
+
+def cabinet_hourly_load_kwh(
+    load_kwh: list[Optional[float]],
+    huawei_pv_kwh: list[Optional[float]],
+    ev_kwh: list[Optional[float]],
+) -> list[Optional[float]]:
+    """Site load per hour = cabinet load + Huawei solar behind it - EV."""
+    out: list[Optional[float]] = []
+    for h in range(24):
+        if load_kwh[h] is None:
+            out.append(None)
+            continue
+        hub = max(0.0, float(load_kwh[h]) + max(0.0, float(huawei_pv_kwh[h] or 0.0)))
+        ev = max(0.0, float(ev_kwh[h] or 0.0))
+        # EV above the hub means the ports are outside these meters.
+        out.append(hub if ev > hub else hub - ev)
+    return out
+
+
 def weighted_soc(
     samples: list[tuple[Optional[float], Optional[float]]],
 ) -> Optional[float]:
@@ -83,16 +114,23 @@ async def _fetch_member_power(provider: str, source_id: str) -> dict[str, Any]:
     if provider == "deye":
         from app.deye_api import (
             deye_configured,
+            get_device_battery_voltage_v,
             get_display_soc_percent_cached,
             get_live_metrics_with_source_cached,
         )
+        from app.deye_voltage_soc import soc_percent_from_voltage, uses_voltage_soc
 
         if not deye_configured():
             return {"ok": False, "reason": "not_configured"}
         bat, load_w, pv_w, grid_w, _grid_hz, _station_id, _fallback = (
             await get_live_metrics_with_source_cached(source_id)
         )
-        soc = await get_display_soc_percent_cached(source_id)
+        if uses_voltage_soc(source_id):
+            soc = soc_percent_from_voltage(
+                source_id, await get_device_battery_voltage_v(source_id)
+            )
+        else:
+            soc = await get_display_soc_percent_cached(source_id)
         return {
             "ok": True,
             "pvPowerW": _float_or_none(pv_w),
@@ -290,14 +328,25 @@ async def get_plant_power_flow(db: AsyncSession, plant_id: int) -> dict[str, Any
         for r in ess_rows
     ]
     pv_w = _sum_optional([_float_or_none(r.get("pvPowerW")) for r in ess_rows])
-    grid_w = _sum_optional([_float_or_none(r.get("gridPowerW")) for r in ess_rows])
+    cabinet_grid = cabinet_meters_grid([m.provider for m in members])
+    meter_rows = [
+        r for r in ess_rows if not (cabinet_grid and _provider(r.get("provider")) == "huawei")
+    ]
+    grid_w = _sum_optional([_float_or_none(r.get("gridPowerW")) for r in meter_rows])
     grid_measured_w = grid_w
+    # Without the cabinet reading, load and grid are unknown rather than zero.
+    grid_meter_missing = cabinet_grid and not any(
+        _provider(r.get("provider")) == "ubetter" and r.get("gridPowerW") is not None
+        for r in ok_rows
+    )
     battery_w = _sum_optional([_float_or_none(r.get("batteryPowerW")) for r in ess_rows])
     ev_w = _sum_optional([_float_or_none(r.get("evPowerW") or r.get("loadPowerW")) for r in ev_rows])
     # Hub balance: solar + grid + battery = load + EV.
     # Prefer source meters over summing member load meters (they often disagree).
     source_parts = [v for v in (pv_w, grid_w, battery_w) if v is not None]
-    if source_parts:
+    if grid_meter_missing:
+        load_w = grid_w = grid_measured_w = None
+    elif source_parts:
         load_w, grid_balanced_w = plant_kirchhoff_balance(
             solar_w=pv_w,
             battery_w=battery_w,
@@ -323,6 +372,7 @@ async def get_plant_power_flow(db: AsyncSession, plant_id: int) -> dict[str, Any
         "pvPowerW": pv_w,
         "gridPowerW": grid_w,
         "gridMeasuredPowerW": grid_measured_w,
+        "gridMeterMissing": grid_meter_missing,
         "loadPowerW": load_w,
         "batteryPowerW": battery_w,
         "socPercent": weighted_soc(soc_samples),
@@ -498,15 +548,21 @@ async def get_plant_soc_history_day(
     off_parts: list[list[Optional[bool]]] = []
     member_meta: list[dict[str, Any]] = []
 
+    cabinet_grid = cabinet_meters_grid([m.provider for m in members])
+    huawei_pv_parts: list[list[Optional[float]]] = []
+
     for m, hist in zip(members, histories):
         soc, grid, hz, pv, load, off = hist
         cap = _float_or_none(m.capacity_kwh)
         soc_parts.append(soc)
         cap_parts.append(cap)
-        grid_parts.append(grid)
         hz_parts.append(hz)
         pv_parts.append(pv)
-        load_parts.append(load)
+        if cabinet_grid and _provider(m.provider) == "huawei":
+            huawei_pv_parts.append(pv)
+        else:
+            grid_parts.append(grid)
+            load_parts.append(load)
         off_parts.append(off)
         member_meta.append(
             {
@@ -536,6 +592,12 @@ async def get_plant_soc_history_day(
 
         hourly_ev = await get_plant_hourly_ev_kwh(db, ev_numbers, trade_day)
 
+    hourly_load = _sum_hour_lists(load_parts)
+    if cabinet_grid:
+        hourly_load = cabinet_hourly_load_kwh(
+            hourly_load, _sum_hour_lists(huawei_pv_parts), hourly_ev
+        )
+
     return {
         "ok": True,
         "configured": True,
@@ -557,7 +619,7 @@ async def get_plant_soc_history_day(
             for h in range(24)
         ],
         "hourlyPvKwh": _sum_hour_lists(pv_parts),
-        "hourlyLoadKwh": _sum_hour_lists(load_parts),
+        "hourlyLoadKwh": hourly_load,
         "hourlyEvKwh": hourly_ev,
         "hourlyOffGrid": _or_hour_bools(off_parts),
         "members": member_meta,
