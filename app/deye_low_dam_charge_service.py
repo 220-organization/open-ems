@@ -2,8 +2,9 @@
 
 Find today's minimum DAM hour, scan ±3 h around it, pick the 3 consecutive hours with the lowest
 total price, and start charge at the first of those hours (charge runs ~3 h). Once per (day, device,
-low hour). Outside the charge window, enabled devices get periodic self-consumption TOU (discharge
-floor) so the battery can cover load until the next min-DAM charge window.
+low hour). Charge runs only when a later DAM hour beats the charge-window mean by more than the
+reference battery LCOE (UAH/kWh). After charge, hold SoC until such a later hour; then apply
+self-consumption TOU (discharge floor) so the battery can cover load.
 """
 
 from __future__ import annotations
@@ -25,18 +26,20 @@ from app.deye_api import (
     apply_self_consumption_zero_export_ct,
     charge_soc_delta_then_zero_export_ct,
     deye_configured,
+    restore_zero_export_ct_current_soc,
 )
 from app.deye_peak_auto_service import get_peak_auto_pref, normalize_discharge_soc_delta_pct
 from app.deye_self_consumption_service import upsert_self_consumption_pref
 from app.models import DeyeLowDamChargeFired, DeyeLowDamChargePref, DeyeNightChargePref
 from app.oree_dam_service import KYIV, get_hourly_dam_uah_mwh
+from app.ref_battery_lcoe import compute_reference_battery_uah_per_kwh
 
 logger = logging.getLogger(__name__)
 
 LOW_DAM_CHARGE_HOURS = 3
 LOW_DAM_ANALYSIS_RADIUS_HOURS = 3
 # Planner revision tag (correlates fired-row debug logs across deploys).
-_LOW_DAM_PLAN_REV = "f82e2ef22268"
+_LOW_DAM_PLAN_REV = "lcoe-spread-hold"
 
 
 def normalize_charge_soc_delta_pct(pct: int) -> int:
@@ -148,6 +151,138 @@ def low_dam_charge_plan_from_hourly(
     return low_hour, best_start
 
 
+def _uah_mwh_to_kwh(v: Optional[float]) -> Optional[float]:
+    x = _hourly_price_or_none(v)
+    if x is None:
+        return None
+    return x / 1000.0
+
+
+def charge_window_hours(
+    charge_start_hour: int,
+    *,
+    charge_hours: int = LOW_DAM_CHARGE_HOURS,
+) -> list[int]:
+    """Kyiv hours that belong to the min-DAM charge block, wrapping past midnight."""
+    start = int(charge_start_hour) % 24
+    n = max(1, int(charge_hours))
+    return [(start + i) % 24 for i in range(n)]
+
+
+def hours_after_charge_window(
+    charge_start_hour: int,
+    *,
+    charge_hours: int = LOW_DAM_CHARGE_HOURS,
+) -> list[int]:
+    """Same-day Kyiv hours after the charge block ends, used as discharge candidates."""
+    start = int(charge_start_hour) % 24
+    n = max(1, int(charge_hours))
+    end = start + n
+    if end <= 24:
+        return list(range(end, 24))
+    return list(range(end - 24, start))
+
+
+def charge_window_mean_uah_per_kwh(
+    hourly: list[Optional[float]],
+    charge_start_hour: int,
+    *,
+    charge_hours: int = LOW_DAM_CHARGE_HOURS,
+) -> Optional[float]:
+    """Mean DAM price of the charge window in UAH/kWh. None if any window hour is missing."""
+    vals: list[float] = []
+    for h in charge_window_hours(charge_start_hour, charge_hours=charge_hours):
+        raw = hourly[h] if 0 <= h < len(hourly) else None
+        price = _uah_mwh_to_kwh(raw)
+        if price is None:
+            return None
+        vals.append(price)
+    if not vals:
+        return None
+    return sum(vals) / len(vals)
+
+
+def best_later_dam_uah_per_kwh(
+    hourly: list[Optional[float]],
+    charge_start_hour: int,
+    *,
+    charge_hours: int = LOW_DAM_CHARGE_HOURS,
+) -> Optional[float]:
+    """Highest DAM UAH/kWh after the charge window. None if no later hour has a price."""
+    best: Optional[float] = None
+    for h in hours_after_charge_window(charge_start_hour, charge_hours=charge_hours):
+        raw = hourly[h] if 0 <= h < len(hourly) else None
+        price = _uah_mwh_to_kwh(raw)
+        if price is None:
+            continue
+        if best is None or price > best:
+            best = price
+    return best
+
+
+def dam_cycle_spread_uah_per_kwh(
+    hourly: list[Optional[float]],
+    charge_start_hour: int,
+    *,
+    charge_hours: int = LOW_DAM_CHARGE_HOURS,
+) -> Optional[float]:
+    """Best later price minus charge-window mean, UAH/kWh. None if either side is missing."""
+    mean = charge_window_mean_uah_per_kwh(hourly, charge_start_hour, charge_hours=charge_hours)
+    best = best_later_dam_uah_per_kwh(hourly, charge_start_hour, charge_hours=charge_hours)
+    if mean is None or best is None:
+        return None
+    return best - mean
+
+
+def dam_cycle_spread_covers_lcoe(
+    hourly: list[Optional[float]],
+    charge_start_hour: int,
+    lcoe_uah_per_kwh: Optional[float],
+    *,
+    charge_hours: int = LOW_DAM_CHARGE_HOURS,
+) -> bool:
+    """True when the later-vs-charge DAM spread is strictly greater than battery LCOE."""
+    if lcoe_uah_per_kwh is None:
+        return False
+    try:
+        lcoe = float(lcoe_uah_per_kwh)
+    except (TypeError, ValueError):
+        return False
+    if not (lcoe > 0) or lcoe != lcoe:
+        return False
+    spread = dam_cycle_spread_uah_per_kwh(hourly, charge_start_hour, charge_hours=charge_hours)
+    if spread is None:
+        return False
+    return spread > lcoe
+
+
+def dam_hour_covers_cycle_lcoe(
+    hourly: list[Optional[float]],
+    kyiv_hour: int,
+    charge_start_hour: int,
+    lcoe_uah_per_kwh: Optional[float],
+    *,
+    charge_hours: int = LOW_DAM_CHARGE_HOURS,
+) -> bool:
+    """True when this later hour beats the charge-window mean by more than battery LCOE."""
+    if kyiv_hour not in hours_after_charge_window(charge_start_hour, charge_hours=charge_hours):
+        return False
+    if lcoe_uah_per_kwh is None:
+        return False
+    try:
+        lcoe = float(lcoe_uah_per_kwh)
+    except (TypeError, ValueError):
+        return False
+    if not (lcoe > 0) or lcoe != lcoe:
+        return False
+    mean = charge_window_mean_uah_per_kwh(hourly, charge_start_hour, charge_hours=charge_hours)
+    raw = hourly[kyiv_hour] if 0 <= kyiv_hour < len(hourly) else None
+    price = _uah_mwh_to_kwh(raw)
+    if mean is None or price is None:
+        return False
+    return (price - mean) > lcoe
+
+
 def kyiv_low_dam_charge_deadline(trade_day: date, charge_start_hour: int, *, charge_hours: int = LOW_DAM_CHARGE_HOURS) -> datetime:
     """Exclusive end of the charge window in Europe/Kyiv."""
     end_hour = charge_start_hour + charge_hours
@@ -252,6 +387,18 @@ async def run_low_dam_charge_tick() -> None:
     if kyiv_hour != charge_start:
         return
 
+    lcoe = await compute_reference_battery_uah_per_kwh(today)
+    spread = dam_cycle_spread_uah_per_kwh(hourly, charge_start)
+    if not dam_cycle_spread_covers_lcoe(hourly, charge_start, lcoe):
+        logger.info(
+            "Low DAM auto: skip charge trade_day=%s charge_start=%s spread_uah_per_kwh=%s lcoe_uah_per_kwh=%s",
+            today.isoformat(),
+            charge_start,
+            None if spread is None else round(spread, 4),
+            None if lcoe is None else round(float(lcoe), 4),
+        )
+        return
+
     charge_deadline = kyiv_low_dam_charge_deadline(today, charge_start)
 
     for sn, delta_pct in devices:
@@ -306,7 +453,7 @@ async def run_low_dam_charge_tick() -> None:
 
 
 async def run_low_dam_day_discharge_tick() -> None:
-    """Apply self-consumption TOU (discharge floor) outside min-DAM hour for low-DAM devices."""
+    """Hold SoC after charge until a later hour beats charge cost by more than LCOE, then discharge."""
     if not settings.DEYE_LOW_DAM_CHARGE_SCHEDULER_ENABLED:
         return
     if not deye_configured():
@@ -316,6 +463,7 @@ async def run_low_dam_day_discharge_tick() -> None:
 
     now = datetime.now(KYIV)
     today: date = now.date()
+    kyiv_hour = now.hour
     zone = settings.OREE_COMPARE_ZONE_EIC
 
     async with async_session_factory() as session:
@@ -335,10 +483,34 @@ async def run_low_dam_day_discharge_tick() -> None:
     if not kyiv_low_dam_discharge_hour_active(now, charge_start):
         return
 
+    lcoe = await compute_reference_battery_uah_per_kwh(today)
+    cycle_ok = (
+        charge_start is not None and dam_cycle_spread_covers_lcoe(hourly, charge_start, lcoe)
+    )
+    hour_ok = (
+        charge_start is not None
+        and dam_hour_covers_cycle_lcoe(hourly, kyiv_hour, charge_start, lcoe)
+    )
+    after_charge = (
+        charge_start is not None
+        and kyiv_hour in hours_after_charge_window(charge_start)
+    )
+    hold_soc = bool(cycle_ok and after_charge and not hour_ok)
+
     for sn in devices:
         if sn in night_charge_sns:
             continue
         try:
+            if hold_soc:
+                await restore_zero_export_ct_current_soc(sn)
+                logger.debug(
+                    "Low DAM day hold: keep SoC device_sn=%s hour=%s charge_start=%s lcoe=%s",
+                    sn,
+                    kyiv_hour,
+                    charge_start,
+                    None if lcoe is None else round(float(lcoe), 4),
+                )
+                continue
             async with async_session_factory() as session:
                 _, floor_pct = await get_peak_auto_pref(session, sn)
             await apply_self_consumption_zero_export_ct(
@@ -346,10 +518,11 @@ async def run_low_dam_day_discharge_tick() -> None:
                 tou_soc_floor_pct=float(normalize_discharge_soc_delta_pct(int(floor_pct))),
             )
             logger.debug(
-                "Low DAM day discharge: self-consumption applied device_sn=%s floor_pct=%s charge_start=%s",
+                "Low DAM day discharge: self-consumption applied device_sn=%s floor_pct=%s charge_start=%s hour_ok=%s",
                 sn,
                 floor_pct,
                 charge_start,
+                hour_ok,
             )
         except Exception:
             logger.exception("Low DAM day discharge: apply failed device_sn=%s", sn)
