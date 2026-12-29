@@ -38,6 +38,8 @@ _live_cache: dict[
 _live_status_cache: dict[str, tuple[Optional[int], Optional[int]]] = {}
 # True when GridVoltage* is present and only a few volts (islanded / off-grid).
 _live_off_grid_cache: dict[str, bool] = {}
+# Battery pack voltage from the latest /device/latest sample. None when that sample had no reading.
+_live_battery_voltage_cache: dict[str, Optional[float]] = {}
 # Marks serials whose currently cached power came from /station/latest plant fallback (not /device/latest).
 # Cluster aggregation (UI / hourly history) must dedupe by station for these — otherwise plant totals
 # get multiplied by the cluster size. Cleared / set in lockstep with ``_live_cache`` writes.
@@ -1756,6 +1758,16 @@ def _grid_off_from_data_list(dl: Any) -> Optional[bool]:
     return max(voltages) < 50.0
 
 
+def _battery_voltage_v_from_data_list(dl: Any) -> Optional[float]:
+    """Main battery pack voltage (V). BatteryVoltage2 is a separate, often unused, input."""
+    if not isinstance(dl, list):
+        return None
+    for row in dl:
+        if isinstance(row, dict) and _metric_key(row.get("key")) == "BATTERY_VOLTAGE":
+            return _to_float_or_none(row.get("value"))
+    return None
+
+
 def _collection_time_unix_sec(raw: Any) -> Optional[int]:
     """Deye collectionTime is unix seconds; some payloads send milliseconds."""
     if isinstance(raw, bool) or raw is None:
@@ -1891,6 +1903,7 @@ async def _post_latest_metrics_map(
 
     status_updates: dict[str, tuple[Optional[int], Optional[int]]] = {}
     off_grid_updates: dict[str, bool] = {}
+    voltage_updates: dict[str, Optional[float]] = {}
     for i, entry in enumerate(ddl):
         soc, pwr, load_w, pv_w, grid_w, freq_hz = _parse_metrics_from_entry(entry)
         target = _resolve_batch_target_sn(entry, sns, i)
@@ -1902,6 +1915,9 @@ async def _post_latest_metrics_map(
             off_grid_updates[target] = False
         elif off_grid is True and off_grid_updates.get(target) is not False:
             off_grid_updates[target] = True
+        voltage_v = _battery_voltage_v_from_data_list(entry.get("dataList") if isinstance(entry, dict) else None)
+        if voltage_v is not None or target not in voltage_updates:
+            voltage_updates[target] = voltage_v
         prev_status = status_updates.get(target)
         if prev_status is None:
             status_updates[target] = (ct, device_state)
@@ -1939,8 +1955,9 @@ async def _post_latest_metrics_map(
                 sgrid,
                 sfreq,
             )
-    if status_updates or off_grid_updates:
+    if status_updates or off_grid_updates or voltage_updates:
         async with _soc_lock:
+            _live_battery_voltage_cache.update(voltage_updates)
             for sn, (ct, device_state) in status_updates.items():
                 prev_ct, prev_state = _live_status_cache.get(sn, (None, None))
                 _live_status_cache[sn] = (
@@ -2341,6 +2358,12 @@ async def get_device_off_grid(device_sn: str) -> Optional[bool]:
         return None
     async with _soc_lock:
         return _live_off_grid_cache.get(sn)
+
+
+async def get_device_battery_voltage_v(device_sn: str) -> Optional[float]:
+    """Battery voltage from the latest sample. Call after ``get_live_metrics_with_source_cached``."""
+    async with _soc_lock:
+        return _live_battery_voltage_cache.get((device_sn or "").strip())
 
 
 async def get_battery_power_w_cached(device_sn: str) -> Optional[float]:
