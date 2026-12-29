@@ -48,16 +48,17 @@ def public_origin() -> str:
 
 
 # Google Calendar stops polling a URL after a failed fetch and never retries it.
-# The first probe on 2026-11-27 was HEAD and got 405, so that address stays empty.
-# Bump the revision to publish a new URL the admin button can subscribe to.
-_FEED_REVISION = "2"
+# On 2026-11-27 its only request was HEAD /api/admin/calendar.ics and the app
+# answered 405. A later query string on that same path was never fetched.
+# The subscribe link uses a new path on port 443, which the site nginx proxies
+# to this API. The old :9220 path stays available.
+_FEED_PATH = "/api/admin/bookings.ics"
+_FEED_ORIGIN = "https://220-km.com"
 
 
 def feed_url() -> str:
     token = quote(calendar_feed_token(), safe="")
-    return (
-        f"{public_origin()}/api/admin/calendar.ics?token={token}&v={_FEED_REVISION}"
-    )
+    return f"{_FEED_ORIGIN}{_FEED_PATH}?token={token}"
 
 
 def google_subscribe_url(feed: Optional[str] = None) -> str:

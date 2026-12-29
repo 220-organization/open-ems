@@ -387,6 +387,15 @@ a.logout {
   font-size: 0.95rem;
 }
 
+.evPortChip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.35rem 0;
+  font-weight: 500;
+}
+
 .muted {
   color: #6a7b72;
   font-weight: 400;

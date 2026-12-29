@@ -1146,6 +1146,12 @@ export default function DamChartPanel({
   const [pvLoadBarsOpen, setPvLoadBarsOpen] = useState(() =>
     readDamEnergySectionOpen(DAM_PV_LOAD_BARS_OPEN_KEY),
   );
+  /** Gen/cons chart legend toggles. EV stays hidden until switched on. */
+  const [pvLoadSeriesVisible, setPvLoadSeriesVisible] = useState({
+    pv: true,
+    load: true,
+    ev: false,
+  });
   const [urlInverterOnce] = useState(readInverterFromSearchOnce);
   /** NBU UAH per 1 EUR — scales ENTSO-E EUR/kWh onto the same axis as Ukraine DAM (UAH/kWh). */
   const [eurUahRate, setEurUahRate] = useState(null);
@@ -1185,6 +1191,12 @@ export default function DamChartPanel({
   const effectiveGridlabDevice =
     (gridlabDeviceIdProp && String(gridlabDeviceIdProp).trim()) || "";
   const effectivePlantId = (plantIdProp && String(plantIdProp).trim()) || "";
+  const hasPlantEvSeries = Boolean(
+    effectivePlantId && socPayload?.ok && Array.isArray(socPayload.hourlyEvKwh),
+  );
+  const pvBarsVisible = pvLoadSeriesVisible.pv;
+  const loadBarsVisible = pvLoadSeriesVisible.load;
+  const evBarsVisible = hasPlantEvSeries && pvLoadSeriesVisible.ev;
   const effectiveEvPortsAcdc =
     evPortsAcdcProp === "dc" ||
     evPortsAcdcProp === "ac" ||
@@ -2338,6 +2350,12 @@ export default function DamChartPanel({
       Array.isArray(socPayload.hourlyLoadKwh)
         ? socPayload.hourlyLoadKwh
         : null;
+    const evKwhArr =
+      socPayload?.ok &&
+      socPayload?.configured &&
+      Array.isArray(socPayload.hourlyEvKwh)
+        ? socPayload.hourlyEvKwh
+        : null;
     const out = Array.from({ length: 24 }, (_, i) => {
       let socPercent = null;
       if (socArr && socArr[i] != null && Number.isFinite(Number(socArr[i]))) {
@@ -2374,6 +2392,16 @@ export default function DamChartPanel({
         Number.isFinite(Number(loadKwhArr[i]))
       ) {
         consKwhNeg = -Math.abs(Number(loadKwhArr[i]));
+      }
+      let evKwh = null;
+      let evKwhNeg = null;
+      if (
+        evKwhArr &&
+        evKwhArr[i] != null &&
+        Number.isFinite(Number(evKwhArr[i]))
+      ) {
+        evKwh = Math.abs(Number(evKwhArr[i]));
+        evKwhNeg = -evKwh;
       }
       return {
         hour: i + 1,
@@ -2443,6 +2471,8 @@ export default function DamChartPanel({
         gridKwFromLoad: false,
         pvKwh,
         consKwhNeg,
+        evKwh,
+        evKwhNeg,
         pvLoadLive: false,
       };
     });
@@ -2906,15 +2936,22 @@ export default function DamChartPanel({
   const pvLoadDomain = useMemo(() => {
     const vals = [];
     for (const r of rows) {
-      if (r.pvKwh != null && Number.isFinite(r.pvKwh)) vals.push(r.pvKwh);
-      if (r.consKwhNeg != null && Number.isFinite(r.consKwhNeg))
+      if (pvBarsVisible && r.pvKwh != null && Number.isFinite(r.pvKwh))
+        vals.push(r.pvKwh);
+      if (
+        loadBarsVisible &&
+        r.consKwhNeg != null &&
+        Number.isFinite(r.consKwhNeg)
+      )
         vals.push(Math.abs(r.consKwhNeg));
+      if (evBarsVisible && r.evKwhNeg != null && Number.isFinite(r.evKwhNeg))
+        vals.push(Math.abs(r.evKwhNeg));
     }
     if (!vals.length) return [-0.25, 0.25];
     const raw = Math.max(...vals, 0.25);
     const cap = niceSymmetricCap(raw);
     return [-cap, cap];
-  }, [rows]);
+  }, [rows, pvBarsVisible, loadBarsVisible, evBarsVisible]);
 
   const pvLoadYTicks = useMemo(
     () => fiveSymmetricTicks(pvLoadDomain[0], pvLoadDomain[1]),
@@ -4719,6 +4756,20 @@ export default function DamChartPanel({
                           : "—";
                       const genLine = `${t("damPvLoadTooltipGen")}: ${genVal}`;
                       const consLine = `${t("damPvLoadTooltipCons")}: ${consVal}`;
+                      const evRaw = row?.evKwh;
+                      const evVal =
+                        evRaw != null &&
+                        evRaw !== "" &&
+                        Number.isFinite(Number(evRaw))
+                          ? energyBackfilled
+                            ? `${fmt1.format(Math.abs(Number(evRaw)))} ${unit}`
+                            : formatEnergyKwh(
+                                Math.abs(Number(evRaw)),
+                                fmt1,
+                                unit,
+                              )
+                          : "—";
+                      const evLine = `${t("damPvLoadTooltipEv")}: ${evVal}`;
                       return (
                         <div
                           className="recharts-default-tooltip"
@@ -4733,120 +4784,247 @@ export default function DamChartPanel({
                           >
                             {formatDamBarTooltipClockHour(label)}
                           </p>
-                          <p
-                            className="recharts-tooltip-item"
-                            style={{
-                              color: CHART.tooltipLabelColor,
-                              margin: "4px 0 0",
-                            }}
-                          >
-                            {genLine}
-                          </p>
-                          <p
-                            className="recharts-tooltip-item"
-                            style={{
-                              color: CHART.tooltipLabelColor,
-                              margin: "2px 0 0",
-                            }}
-                          >
-                            {consLine}
-                          </p>
+                          {pvBarsVisible ? (
+                            <p
+                              className="recharts-tooltip-item"
+                              style={{
+                                color: CHART.tooltipLabelColor,
+                                margin: "4px 0 0",
+                              }}
+                            >
+                              {genLine}
+                            </p>
+                          ) : null}
+                          {loadBarsVisible ? (
+                            <p
+                              className="recharts-tooltip-item"
+                              style={{
+                                color: CHART.tooltipLabelColor,
+                                margin: "2px 0 0",
+                              }}
+                            >
+                              {consLine}
+                            </p>
+                          ) : null}
+                          {evBarsVisible ? (
+                            <p
+                              className="recharts-tooltip-item"
+                              style={{
+                                color: CHART.tooltipLabelColor,
+                                margin: "2px 0 0",
+                              }}
+                            >
+                              {evLine}
+                            </p>
+                          ) : null}
                         </div>
                       );
                     }}
                   />
-                  <Bar
-                    dataKey="pvKwh"
-                    name={t("damSeriesPvKwh")}
-                    maxBarSize={22}
-                    minPointSize={6}
-                    isAnimationActive={false}
-                  >
-                    {rows.map((e, i) => (
-                      <Cell
-                        key={`pv-${i}`}
-                        fill={
-                          e.pvKwh == null || !Number.isFinite(e.pvKwh)
-                            ? "rgba(90, 90, 110, 0.2)"
-                            : "#22c55e"
-                        }
-                      />
-                    ))}
-                  </Bar>
-                  <Bar
-                    dataKey="consKwhNeg"
-                    name={t("damSeriesLoadKwh")}
-                    maxBarSize={22}
-                    minPointSize={6}
-                    isAnimationActive={false}
-                  >
-                    {rows.map((e, i) => (
-                      <Cell
-                        key={`load-${i}`}
-                        fill={
-                          e.consKwhNeg == null || !Number.isFinite(e.consKwhNeg)
-                            ? "rgba(90, 90, 110, 0.2)"
-                            : "#fb923c"
-                        }
-                      />
-                    ))}
-                  </Bar>
-                  <Scatter
-                    dataKey="pvKwh"
-                    tooltipType="none"
-                    legendType="none"
-                    isAnimationActive={false}
-                    shape={(dotProps) => {
-                      const { cx, cy, payload } = dotProps;
-                      const v = payload?.pvKwh;
-                      if (
-                        v == null ||
-                        !Number.isFinite(v) ||
-                        cx == null ||
-                        cy == null
-                      )
-                        return null;
-                      return (
-                        <circle
-                          cx={cx}
-                          cy={cy}
-                          r={5}
-                          fill="#22c55e"
-                          stroke={CHART.circleBorder}
-                          strokeWidth={1.2}
+                  {pvBarsVisible ? (
+                    <Bar
+                      dataKey="pvKwh"
+                      name={t("damSeriesPvKwh")}
+                      maxBarSize={22}
+                      minPointSize={6}
+                      isAnimationActive={false}
+                    >
+                      {rows.map((e, i) => (
+                        <Cell
+                          key={`pv-${i}`}
+                          fill={
+                            e.pvKwh == null || !Number.isFinite(e.pvKwh)
+                              ? "rgba(90, 90, 110, 0.2)"
+                              : "#22c55e"
+                          }
                         />
-                      );
-                    }}
-                  />
-                  <Scatter
-                    dataKey="consKwhNeg"
-                    tooltipType="none"
-                    legendType="none"
-                    isAnimationActive={false}
-                    shape={(dotProps) => {
-                      const { cx, cy, payload } = dotProps;
-                      const v = payload?.consKwhNeg;
-                      if (
-                        v == null ||
-                        !Number.isFinite(v) ||
-                        cx == null ||
-                        cy == null
-                      )
-                        return null;
-                      return (
-                        <circle
-                          cx={cx}
-                          cy={cy}
-                          r={5}
-                          fill="#fb923c"
-                          stroke={CHART.circleBorder}
-                          strokeWidth={1.2}
+                      ))}
+                    </Bar>
+                  ) : null}
+                  {evBarsVisible ? (
+                    <Bar
+                      dataKey="evKwhNeg"
+                      name={t("damSeriesEvKwh")}
+                      maxBarSize={22}
+                      minPointSize={6}
+                      isAnimationActive={false}
+                    >
+                      {rows.map((e, i) => (
+                        <Cell
+                          key={`ev-${i}`}
+                          fill={
+                            e.evKwhNeg == null || !Number.isFinite(e.evKwhNeg)
+                              ? "rgba(90, 90, 110, 0.2)"
+                              : "#38bdf8"
+                          }
                         />
-                      );
-                    }}
-                  />
+                      ))}
+                    </Bar>
+                  ) : null}
+                  {loadBarsVisible ? (
+                    <Bar
+                      dataKey="consKwhNeg"
+                      name={t("damSeriesLoadKwh")}
+                      maxBarSize={22}
+                      minPointSize={6}
+                      isAnimationActive={false}
+                    >
+                      {rows.map((e, i) => (
+                        <Cell
+                          key={`load-${i}`}
+                          fill={
+                            e.consKwhNeg == null ||
+                            !Number.isFinite(e.consKwhNeg)
+                              ? "rgba(90, 90, 110, 0.2)"
+                              : "#fb923c"
+                          }
+                        />
+                      ))}
+                    </Bar>
+                  ) : null}
+                  {pvBarsVisible ? (
+                    <Scatter
+                      dataKey="pvKwh"
+                      tooltipType="none"
+                      legendType="none"
+                      isAnimationActive={false}
+                      shape={(dotProps) => {
+                        const { cx, cy, payload } = dotProps;
+                        const v = payload?.pvKwh;
+                        if (
+                          v == null ||
+                          !Number.isFinite(v) ||
+                          cx == null ||
+                          cy == null
+                        )
+                          return null;
+                        return (
+                          <circle
+                            cx={cx}
+                            cy={cy}
+                            r={5}
+                            fill="#22c55e"
+                            stroke={CHART.circleBorder}
+                            strokeWidth={1.2}
+                          />
+                        );
+                      }}
+                    />
+                  ) : null}
+                  {loadBarsVisible ? (
+                    <Scatter
+                      dataKey="consKwhNeg"
+                      tooltipType="none"
+                      legendType="none"
+                      isAnimationActive={false}
+                      shape={(dotProps) => {
+                        const { cx, cy, payload } = dotProps;
+                        const v = payload?.consKwhNeg;
+                        if (
+                          v == null ||
+                          !Number.isFinite(v) ||
+                          cx == null ||
+                          cy == null
+                        )
+                          return null;
+                        return (
+                          <circle
+                            cx={cx}
+                            cy={cy}
+                            r={5}
+                            fill="#fb923c"
+                            stroke={CHART.circleBorder}
+                            strokeWidth={1.2}
+                          />
+                        );
+                      }}
+                    />
+                  ) : null}
+                  {evBarsVisible ? (
+                    <Scatter
+                      dataKey="evKwhNeg"
+                      tooltipType="none"
+                      legendType="none"
+                      isAnimationActive={false}
+                      shape={(dotProps) => {
+                        const { cx, cy, payload } = dotProps;
+                        const v = payload?.evKwhNeg;
+                        if (
+                          v == null ||
+                          !Number.isFinite(v) ||
+                          cx == null ||
+                          cy == null
+                        )
+                          return null;
+                        return (
+                          <circle
+                            cx={cx}
+                            cy={cy}
+                            r={5}
+                            fill="#38bdf8"
+                            stroke={CHART.circleBorder}
+                            strokeWidth={1.2}
+                          />
+                        );
+                      }}
+                    />
+                  ) : null}
                 </ComposedChart>
               </ResponsiveContainer>
+              <ul
+                className="dam-line-legend"
+                aria-label={t("damPvLoadBarsCaption")}
+              >
+                {[
+                  {
+                    key: "pv",
+                    label: t("damSeriesPvKwh"),
+                    color: "#22c55e",
+                    on: pvBarsVisible,
+                  },
+                  {
+                    key: "load",
+                    label: t("damSeriesLoadKwh"),
+                    color: "#fb923c",
+                    on: loadBarsVisible,
+                  },
+                  ...(hasPlantEvSeries
+                    ? [
+                        {
+                          key: "ev",
+                          label: t("damSeriesEvKwh"),
+                          color: "#38bdf8",
+                          on: evBarsVisible,
+                        },
+                      ]
+                    : []),
+                ].map(({ key, label, color, on }) => (
+                  <li key={key}>
+                    <button
+                      type="button"
+                      className={`dam-line-legend-item dam-line-legend-item--toggle ${
+                        on
+                          ? "dam-line-legend-item--on"
+                          : "dam-line-legend-item--off"
+                      }`}
+                      aria-pressed={on}
+                      aria-label={t("damLegendAriaToggleLine", { label })}
+                      onClick={() =>
+                        setPvLoadSeriesVisible((v) => ({
+                          ...v,
+                          [key]: !v[key],
+                        }))
+                      }
+                    >
+                      <i
+                        className="dam-line-legend-swatch"
+                        style={{ background: color }}
+                      />
+                      {label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </div>
           </details>
         ) : null}

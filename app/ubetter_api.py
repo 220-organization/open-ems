@@ -878,6 +878,8 @@ _STRATEGY_BLOCKS = {
 }
 _SETTINGS_STRATEGY_CODES = frozenset(_STRATEGY_BLOCKS)
 _SLOT_STRATEGY_CODES = frozenset({3, 7})
+# The block-level dischargeSoc also cuts off backup power during an outage; the slot limit does not.
+_BACKUP_RESERVE_SOC = 10
 _SOC_FIELDS = {
     "manual": ("chargeSoc", "dischargeSoc"),
     "backup": ("chargeSoc",),
@@ -1099,7 +1101,11 @@ def _manual_run_strategy_body(
     if "chargeSoc" in _SOC_FIELDS[name]:
         block["chargeSoc"] = charge_target
     if "dischargeSoc" in _SOC_FIELDS[name]:
-        block["dischargeSoc"] = discharge_target
+        # With slots, the discharge target goes to the slot so an outage can still use the battery.
+        if code in _SLOT_STRATEGY_CODES:
+            block["dischargeSoc"] = min(discharge_target, _BACKUP_RESERVE_SOC)
+        else:
+            block["dischargeSoc"] = discharge_target
     charge_kw, discharge_kw = _command_powers(
         for_charge=for_charge,
         include_power=include_power,
@@ -1152,9 +1158,13 @@ def _settings_run_strategy_body(
     if "chargeSoc" in _SOC_FIELDS[name]:
         block["chargeSoc"] = _clamp_soc(block.get("chargeSoc", prev.get("chargeSoc")), default=95)
     if "dischargeSoc" in _SOC_FIELDS[name]:
-        block["dischargeSoc"] = _clamp_soc(
-            block.get("dischargeSoc", prev.get("dischargeSoc")), default=10
+        floor = _clamp_soc(
+            block.get("dischargeSoc", prev.get("dischargeSoc")), default=_BACKUP_RESERVE_SOC
         )
+        # Do not carry an old discharge target over as the backup floor.
+        if code in _SLOT_STRATEGY_CODES or not same:
+            floor = min(floor, _BACKUP_RESERVE_SOC)
+        block["dischargeSoc"] = floor
     if "chargePower" in _POWER_FIELDS[name] and charge_power_kw is not None:
         block["chargePower"] = float(charge_power_kw)
     if "dischargePower" in _POWER_FIELDS[name] and discharge_power_kw is not None:

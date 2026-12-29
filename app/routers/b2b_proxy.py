@@ -274,6 +274,8 @@ def _active_ports_from_nearest(raw: Any) -> list[dict[str, Any]]:
             {
                 "number": key,
                 "label": (str(name).strip() if name is not None else "") or key,
+                "address": str(row.get("address") or "").strip(),
+                "location": str(row.get("address") or "").strip(),
                 "distanceMeters": row.get("distanceMeters"),
                 "powerWt": job.get("powerWt") if isinstance(job, dict) else None,
                 "maxPowerWt": row.get("maxPowerWt"),
@@ -366,6 +368,15 @@ async def charging_ports(
         items_out = _active_ports_from_nearest(raw_fleet)
 
     return JSONResponse(content={"ok": True, "items": items_out}, headers=_NO_STORE_CACHE)
+
+
+@router.get("/ev-ports")
+async def ev_ports_catalog() -> JSONResponse:
+    """All 220-km.com ports with address, for plant pickers and location-grouped dropdowns."""
+    from app.ev_port_catalog import list_ev_port_catalog
+
+    items = await list_ev_port_catalog()
+    return JSONResponse(content={"ok": True, "items": items}, headers=_NO_STORE_CACHE)
 
 
 async def _fetch_ev_ports_power(acdc: str) -> JSONResponse:

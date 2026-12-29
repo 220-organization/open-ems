@@ -10,7 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models import Plant, PlantMember
 
-_ALLOWED_PROVIDERS = frozenset({"deye", "huawei", "ubetter", "gridlab"})
+_ALLOWED_PROVIDERS = frozenset({"deye", "huawei", "ubetter", "gridlab", "ev"})
 
 
 def member_to_dict(row: PlantMember) -> dict[str, Any]:
@@ -77,6 +77,7 @@ async def get_plant(
 
 
 def _normalize_members(raw_members: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep known providers, including 220-km.com EV ports (`ev`)."""
     seen: set[tuple[str, str]] = set()
     out: list[dict[str, Any]] = []
     for raw in raw_members or []:
@@ -170,6 +171,7 @@ async def update_plant(
                 )
             )
     await db.commit()
+    db.expire(row, ["members"])
     return await get_plant(db, int(row.id), include_members=True)  # type: ignore[return-value]
 
 
