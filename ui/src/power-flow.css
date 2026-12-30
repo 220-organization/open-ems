@@ -2530,6 +2530,30 @@ a.pf-node {
   opacity: 0.35;
 }
 
+/* Same line box as a figure, so the card keeps its height when the number arrives. */
+.pf-node-value-loader {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 1.15em;
+}
+
+.pf-node-value-loader__ring {
+  box-sizing: border-box;
+  width: 0.9em;
+  height: 0.9em;
+  border: 2px solid rgba(252, 1, 155, 0.22);
+  border-top-color: var(--pf-pink, #fc019b);
+  border-radius: 50%;
+  animation: pf-gen-port-spin 0.7s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-node-value-loader__ring {
+    animation-duration: 3s;
+  }
+}
+
 .pf-node-value--offline {
   color: #c62828;
   font-size: 12px;
