@@ -2530,6 +2530,30 @@ a.pf-node {
   opacity: 0.35;
 }
 
+/* Same line box as a figure, so the card keeps its height when the number arrives. */
+.pf-node-value-loader {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 1.15em;
+}
+
+.pf-node-value-loader__ring {
+  box-sizing: border-box;
+  width: 0.9em;
+  height: 0.9em;
+  border: 2px solid rgba(252, 1, 155, 0.22);
+  border-top-color: var(--pf-pink, #fc019b);
+  border-radius: 50%;
+  animation: pf-gen-port-spin 0.7s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-node-value-loader__ring {
+    animation-duration: 3s;
+  }
+}
+
 .pf-node-value--offline {
   color: #c62828;
   font-size: 12px;
@@ -2539,11 +2563,6 @@ a.pf-node {
 
 .pf-top-bar .pf-inverter-select.pf-inverter-select--offline {
   color: #c62828;
-}
-
-.pf-node-popup-tile .pf-node-value--offline {
-  color: #c62828;
-  font-size: 22px;
 }
 
 [data-theme="light"] .pf-graph .pf-node-value.pf-node-value--offline,
@@ -3967,84 +3986,6 @@ a.pf-node {
   border: 1px solid var(--pf-border);
   border-radius: 0.5rem;
   color: var(--pf-muted);
-}
-
-.pf-node-popup-backdrop {
-  z-index: 3200;
-}
-
-.pf-node-popup-updated {
-  text-align: center;
-  font-size: 13px;
-  line-height: 1.2;
-  letter-spacing: 0.01em;
-  color: var(--pf-text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.pf-node-popup-modal {
-  width: min(92vw, 360px);
-  max-width: min(92vw, 360px);
-  padding: 16px 14px 14px;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 12px;
-}
-
-.pf-node-popup-tile {
-  position: relative;
-  width: 100%;
-  min-width: 100%;
-  max-width: 100%;
-  margin: 0;
-  padding: 16px 14px;
-  border-radius: 20px;
-  align-items: center;
-  text-align: center;
-  cursor: default;
-}
-
-.pf-node-popup-tile .pf-node-icon {
-  font-size: 42px;
-  margin-bottom: 8px;
-}
-
-.pf-node-popup-tile .pf-node-label {
-  font-size: 16px;
-  line-height: 1.2;
-  margin-bottom: 4px;
-}
-
-.pf-node-popup-tile .pf-node-value {
-  font-size: 34px;
-  line-height: 1.1;
-}
-
-.pf-node-popup-tile .pf-node-sub,
-.pf-node-popup-tile .pf-ess-status {
-  font-size: 19px;
-  margin-top: 8px;
-}
-
-.pf-node-popup-tile .pf-node-meta {
-  font-size: 16px;
-  margin-top: 8px;
-}
-
-.pf-node-popup-tile .pf-node-icon--inline-count {
-  font-size: 24px;
-}
-
-.pf-node-popup-tile .pf-node-icon__tesla {
-  height: 3.2em;
-}
-
-.pf-node-popup-link {
-  width: 100%;
-  text-align: center;
-  text-decoration: none;
-  box-sizing: border-box;
 }
 
 .pf-modal-loading {
@@ -6012,6 +5953,12 @@ a.pf-node {
   #pf-nodes
   :is(.pf-node-meta, .pf-node-solar-forecast, .pf-solar-today-near-icon) {
   color: color-mix(in srgb, var(--pf-label) 86%, var(--pf-page-bg));
+}
+
+.pf-graph--dashboard #pf-nodes .pf-ess-soc {
+  font-size: clamp(14px, 4cqi, 22px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 .pf-graph--dashboard :is(.pf-node-meta, .pf-node-sub):empty {
