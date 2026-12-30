@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import HubNewYear from './HubNewYear';
 import {
   HUB_PARTNER_FLIP_MS,
   HUB_PARTNER_PROMOTIONS,
@@ -128,6 +129,7 @@ export default function PartnerHubLogo({ t, flowEndsHere = false }) {
             decoding="async"
             draggable={false}
           />
+          {partner.id === 'vyrii' && <HubNewYear />}
         </span>
       </button>
       {partner.hideHubLabel ? null : <span className="pf-hub-label">{hubLabel}</span>}

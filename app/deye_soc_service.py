@@ -2,18 +2,27 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Optional
+from typing import Any, Optional
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.deye_api import (
+    _battery_voltage_v_from_data_list,
     deye_configured,
+    fetch_device_day_frames,
+    get_device_battery_voltage_v,
     get_device_off_grid,
     list_inverter_devices,
     refresh_device_latest_batches,
+)
+from app.deye_voltage_soc import (
+    VOLTAGE_SOC_RANGE_V,
+    stored_soc_percent_for_snapshot,
+    uses_voltage_soc,
 )
 from app.deye_flow_balance import (
     FLOW_BALANCE_DEVICE_SNS,
@@ -22,6 +31,8 @@ from app.deye_flow_balance import (
 )
 from app.models import DeyeHourlyEnergy, DeyeSocSample
 from app.oree_dam_service import KYIV
+
+logger = logging.getLogger(__name__)
 
 # Cached True once columns exist. Before that, re-probe each call (migration may run without restart).
 _balance_input_columns_ready: bool = False
@@ -217,6 +228,10 @@ async def run_deye_soc_snapshot(session: AsyncSession) -> int:
                     soc_val = fv
             except (TypeError, ValueError):
                 pass
+        if uses_voltage_soc(sn):
+            soc_val = stored_soc_percent_for_snapshot(
+                sn, soc_val, await get_device_battery_voltage_v(sn)
+            )
         grid_val: Optional[float] = None
         if grid_w is not None:
             try:
@@ -275,6 +290,83 @@ async def run_deye_soc_snapshot(session: AsyncSession) -> int:
         )
         n += 1
     return n
+
+
+def nearest_battery_voltage_v(
+    frames: list[tuple[datetime, list[dict[str, Any]]]],
+    at: datetime,
+    *,
+    max_delta_sec: float = 600.0,
+) -> Optional[float]:
+    """BatteryVoltage from the history frame closest to ``at``, within ``max_delta_sec``."""
+    best_v: Optional[float] = None
+    best_dt: Optional[float] = None
+    target = at if at.tzinfo is not None else at.replace(tzinfo=timezone.utc)
+    for ts, items in frames:
+        voltage = _battery_voltage_v_from_data_list(items)
+        if voltage is None:
+            continue
+        stamp = ts if ts.tzinfo is not None else ts.replace(tzinfo=timezone.utc)
+        delta = abs((stamp - target).total_seconds())
+        if best_dt is None or delta < best_dt:
+            best_dt = delta
+            best_v = voltage
+    if best_dt is None or best_dt > max_delta_sec:
+        return None
+    return best_v
+
+
+async def backfill_voltage_soc_samples(session: AsyncSession, trade_day: date) -> int:
+    """Rewrite stored SoC for voltage-only packs from Deye BatteryVoltage day frames."""
+    if not deye_configured():
+        return 0
+    start_kyiv, end_kyiv = _kyiv_day_bounds(trade_day)
+    start_utc = start_kyiv.astimezone(timezone.utc)
+    end_utc = end_kyiv.astimezone(timezone.utc)
+    updated = 0
+    for sn in sorted(VOLTAGE_SOC_RANGE_V):
+        try:
+            frames = await fetch_device_day_frames(sn, trade_day.isoformat(), ["BatteryVoltage"])
+        except Exception:
+            logger.exception("Voltage SoC backfill history failed sn=%s day=%s", sn, trade_day)
+            continue
+        if not frames:
+            # Deye history can be empty for a voltage-only pack. The old stored 0 % is the
+            # missing BMS register, not an empty battery, so drop it from the chart.
+            cleared = await session.execute(
+                update(DeyeSocSample)
+                .where(
+                    DeyeSocSample.device_sn == sn,
+                    DeyeSocSample.bucket_start >= start_utc,
+                    DeyeSocSample.bucket_start < end_utc,
+                    DeyeSocSample.soc_percent == 0,
+                )
+                .values(soc_percent=None)
+            )
+            updated += int(cleared.rowcount or 0)
+            continue
+        result = await session.execute(
+            select(DeyeSocSample.bucket_start).where(
+                DeyeSocSample.device_sn == sn,
+                DeyeSocSample.bucket_start >= start_utc,
+                DeyeSocSample.bucket_start < end_utc,
+            )
+        )
+        for (bucket_start,) in result.all():
+            voltage = nearest_battery_voltage_v(frames, bucket_start)
+            soc = stored_soc_percent_for_snapshot(sn, None, voltage)
+            if soc is None:
+                continue
+            await session.execute(
+                update(DeyeSocSample)
+                .where(
+                    DeyeSocSample.device_sn == sn,
+                    DeyeSocSample.bucket_start == bucket_start,
+                )
+                .values(soc_percent=soc)
+            )
+            updated += 1
+    return updated
 
 
 def _mean_or_none(values: list[float]) -> Optional[float]:

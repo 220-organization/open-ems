@@ -42,3 +42,14 @@ def soc_percent_from_voltage(device_sn: str, voltage_v: Optional[float]) -> Opti
         return None
     empty_v, full_v = limits
     return min(100.0, max(0.0, (float(voltage_v) - empty_v) / (full_v - empty_v) * 100.0))
+
+
+def stored_soc_percent_for_snapshot(
+    device_sn: str,
+    reported_soc: Optional[float],
+    voltage_v: Optional[float],
+) -> Optional[float]:
+    """SoC to persist for charts. Voltage-only packs ignore the Deye SoC register."""
+    if uses_voltage_soc(device_sn):
+        return soc_percent_from_voltage(device_sn, voltage_v)
+    return reported_soc
