@@ -187,7 +187,7 @@
   "nodeEss": "Akumulátor",
   "essSoc": "SoC {{value}} %",
   "essSocLoading": "SoC …",
-  "nodeMiner": "Miner",
+  "nodeWind": "Vítr",
   "nodeEv": "Nabíjení EV",
   "evHiddenByInverter": "Aggregate EV charging is hidden while an inverter is selected",
   "unitMW": "MW",

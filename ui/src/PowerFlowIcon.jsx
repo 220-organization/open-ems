@@ -14,8 +14,11 @@ const shapes = {
   charging: (
     <path d="M6 6.5H2v11h5m8-11h4v11h-5m8-7.5v4M12 4l-5 9h6l-3 7 6-10h-6" />
   ),
-  miner: (
-    <path d="M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3" />
+  wind: (
+    <>
+      <circle cx="12" cy="9" r="1.4" />
+      <path d="M12 9V3.2M12 9l5.2 3M12 9 6.8 12M12 10.4V21M8 21h8" />
+    </>
   ),
   refresh: <path d="M20 5v5h-5m5 0a8 8 0 1 0-.8 5" />,
 };

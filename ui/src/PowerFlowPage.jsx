@@ -9,7 +9,9 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
-  BINANCE_MINER_URL,
+  UA_GREEN_WIND_URL,
+  emulatedWindPowerW,
+  WIND_EMULATION_LCOE_UAH_PER_KWH,
   evStationOpenUrl,
   evStationPowerPortsToPoll,
   SITE_220KM_HOME,
@@ -760,11 +762,11 @@ function preferredLandingExportMetric(_offers) {
 const LANDING_EXPORT_METRIC_URL_KEYS = ["exportMetric", "landingExport"];
 
 /**
- * Miner node on power-flow: fleet / main landing only
+ * Wind node on power-flow: fleet / main landing only
  * (``/`` or ``?market=oree&zone=ES`` without an ``inverter`` selection).
- * Live data from /api/b2b/miner-power.
+ * Power is shown in the 2–7.5 kW band until a live turbine feed exists.
  */
-function isMinerUrlContext() {
+function isWindUrlContext() {
   try {
     const u = new URLSearchParams(window.location.search);
     if ((u.get("inverter") || "").trim()) return false;
@@ -777,8 +779,8 @@ function isMinerUrlContext() {
   }
 }
 
-function showMinerOnPowerFlow() {
-  return isMinerUrlContext();
+function showWindOnPowerFlow() {
+  return isWindUrlContext();
 }
 
 /** One preference for the whole UI session — survives inverter / station changes (still normalized for Huawei / fleet). */
@@ -2546,8 +2548,6 @@ export default function PowerFlowPage({
     loadW: 0,
     batteryW: 0,
   });
-  const [minerSnap, setMinerSnap] = useState(null);
-  const [minerLoading, setMinerLoading] = useState(true);
   const [inverterRows, setInverterRows] = useState({
     loading: true,
     configured: false,
@@ -2941,14 +2941,6 @@ export default function PowerFlowPage({
     if (!r.ok) throw new Error((await r.text()) || r.statusText);
     return r.json();
   }, [stationFilter]);
-
-  const fetchMiner = useCallback(async () => {
-    const r = await fetch(apiUrl("/api/b2b/miner-power"), {
-      cache: "no-store",
-    });
-    if (!r.ok) throw new Error((await r.text()) || r.statusText);
-    return r.json();
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -3440,39 +3432,7 @@ export default function PowerFlowPage({
     if (!selEmulator) setAskoeEmulator(null);
   }, [selEmulator]);
 
-  const showMinerNode = showMinerOnPowerFlow() && !essAnySelected;
-
-  useEffect(() => {
-    if (!showMinerNode) {
-      setMinerSnap(null);
-      setMinerLoading(false);
-      return undefined;
-    }
-    let cancelled = false;
-    setMinerLoading(true);
-    (async () => {
-      try {
-        const data = await fetchMiner();
-        if (!cancelled) setMinerSnap(data);
-      } catch {
-        /* keep previous */
-      } finally {
-        if (!cancelled) setMinerLoading(false);
-      }
-    })();
-    const id = setInterval(async () => {
-      try {
-        const data = await fetchMiner();
-        if (!cancelled) setMinerSnap(data);
-      } catch {
-        /* keep */
-      }
-    }, 30_000);
-    return () => {
-      cancelled = true;
-      clearInterval(id);
-    };
-  }, [fetchMiner, showMinerNode]);
+  const showWindNode = showWindOnPowerFlow() && !essAnySelected;
 
   const inverterSnsKey = useMemo(
     () =>
@@ -6136,18 +6096,11 @@ export default function PowerFlowPage({
   ]);
 
   const consumptionMw = realtimePower?.powerMw ?? 0;
-  const liveMinerW =
-    minerSnap?.configured &&
-    minerSnap.powerW != null &&
-    Number.isFinite(minerSnap.powerW)
-      ? Math.max(0, minerSnap.powerW)
-      : null;
-
   /* simTick triggers a periodic re-render so Kyiv-time simulation updates */
   void simTick;
   const sim = essAnySelected
     ? { solarW: 0, gridW: 0, essW: 0, minerW: 0, consumptionW: 0 }
-    : computeSimulatedSources(consumptionMw, liveMinerW);
+    : computeSimulatedSources(consumptionMw, 0);
 
   const { solarW, gridW, essW } = sim;
 
@@ -6306,9 +6259,8 @@ export default function PowerFlowPage({
     : fleetBatteryTelemetryActive
       ? fleetBatteryW
       : essW;
-  /** Miner: B2B /api/b2b/miner-power (220-km) only — no simulated miner in fleet view. */
-  const displayMinerW = showMinerNode ? liveMinerW : null;
-  const minerFlowW = showMinerNode ? (liveMinerW ?? 0) : 0;
+  /** Shown wind power. Other nodes keep their measured figures. */
+  const windPowerW = showWindNode ? emulatedWindPowerW() : null;
   const plantEvLiveW = plantHasEvPorts
     ? evStationPowerW != null
       ? evStationPowerW
@@ -6391,7 +6343,7 @@ export default function PowerFlowPage({
     displayLoadW != null;
   /**
    * Fleet hub: Deye ``batteryPowerW`` signed (+ discharge, − charge). Card uses ``abs(battery)``.
-   * Closure: solar + grid + battery = load + EV + miner  ⇔  grid = load + EV + miner − battery − solar.
+   * Closure: solar + grid + battery = load + EV  ⇔  grid = load + EV − battery − solar.
    */
   const fleetCompensatedGridW =
     !essAnySelected &&
@@ -6405,8 +6357,7 @@ export default function PowerFlowPage({
     displayEssW != null &&
     Number.isFinite(displayEssW)
       ? displayLoadW +
-        aggregateEvFlowW +
-        minerFlowW -
+        aggregateEvFlowW -
         displayEssW -
         displaySolarW
       : null;
@@ -6448,8 +6399,6 @@ export default function PowerFlowPage({
     evOnlyFocusMode || graphInverterOffline ? null : displayLoadW;
   const graphDisplayEssW =
     evOnlyFocusMode || graphInverterOffline ? null : displayEssW;
-  const graphDisplayMinerW = evOnlyFocusMode ? null : displayMinerW;
-  const graphMinerFlowW = evOnlyFocusMode ? 0 : minerFlowW;
   const graphDisplayGridW = evPortFocusMode
     ? evStationPowerLoading && evStationPowerW == null
       ? null
@@ -6501,10 +6450,12 @@ export default function PowerFlowPage({
     (showEvAggregate && !evOnlyFocusMode && aggregateEvFlowW > 0) ||
     stationEvFlowActive ||
     (plantHasEvPorts && (plantEvDisplayPowerW ?? 0) > 0);
-  const minerFlowActive = showMinerNode && graphMinerFlowW > 0;
+  const windFlowActive =
+    showWindNode && !evOnlyFocusMode && (windPowerW ?? 0) > 0;
   const essActive = graphDisplayEssW != null && Math.abs(graphDisplayEssW) > 0;
   const hubLogoInboundFlow =
     solarFlowActive ||
+    windFlowActive ||
     (!gridSelling && gridFlowActive) ||
     (essActive && !graphDisplayEssCharging);
   const gridDamMonthAvgUahPerKwh = useMemo(() => {
@@ -6533,8 +6484,13 @@ export default function PowerFlowPage({
     return gridDamMonthAvgUahPerKwh;
   }, [damKyivTodayHourly, gridDamMonthAvgUahPerKwh]);
 
-  const tf = minerSnap?.tariffUahPerKwh;
-  const minerLabel = t("nodeMiner");
+  const windLabel = t("nodeWind");
+  const windPower = formatPower(
+    evOnlyFocusMode ? null : windPowerW,
+    t,
+    bcp47,
+  );
+  const windLcoe = formatUahPerKwhTariffLine(WIND_EMULATION_LCOE_UAH_PER_KWH);
 
   const fleetDeyePollBusy =
     showEvAggregate &&
@@ -8887,7 +8843,7 @@ export default function PowerFlowPage({
                       load={loadFlowActive}
                       battery={essActive}
                       charging={graphDisplayEssCharging}
-                      miner={showMinerNode ? minerFlowActive : null}
+                      miner={showWindNode ? windFlowActive : null}
                       ev={evFlowActive}
                     />
                     <div id="pf-nodes">
@@ -9249,48 +9205,41 @@ export default function PowerFlowPage({
                             : ""}
                         </div>
                       </button>
-                      {showMinerNode ? (
+                      {showWindNode ? (
                         <a
                           className="pf-node"
                           data-pos="right-center"
-                          id="pf-node-miner"
-                          href={BINANCE_MINER_URL}
+                          id="pf-node-wind"
+                          href={UA_GREEN_WIND_URL}
                           target="_blank"
                           rel="noopener noreferrer"
-                          data-active={minerFlowActive ? "true" : "false"}
+                          data-active={windFlowActive ? "true" : "false"}
                           onClick={(e) =>
                             openNodePopup(e, {
-                              title: t("nodeMiner"),
-                              actionHref: BINANCE_MINER_URL,
-                              actionLabel: "Open Binance",
+                              title: windLabel,
+                              actionHref: UA_GREEN_WIND_URL,
+                              actionLabel: t("flowOpenUaGreen"),
                             })
                           }
                         >
                           <span className="pf-node-icon" aria-hidden>
-                            {kioskMode ? "💠" : <PowerFlowIcon name="miner" />}
+                            {kioskMode ? "🌬️" : <PowerFlowIcon name="wind" />}
                           </span>
-                          <span className="pf-node-label" id="pf-miner-label">
-                            {minerLabel}
+                          <span className="pf-node-label" id="pf-wind-label">
+                            {windLabel}
                           </span>
                           <span
-                            className={pfNodeValueClass(
-                              evOnlyGraphLoading || minerLoading,
-                            )}
-                            id="pf-val-miner"
+                            className={pfNodeValueClass(evOnlyGraphLoading)}
+                            id="pf-val-wind"
                           >
-                            {evOnlyGraphLoading
-                              ? "…"
-                              : formatPower(graphDisplayMinerW, t, bcp47)}
+                            {evOnlyGraphLoading ? "…" : windPower}
                           </span>
                           <div
-                            className={
-                              minerLoading
-                                ? "pf-node-meta pf-node-value--pending"
-                                : "pf-node-meta"
-                            }
-                            id="pf-miner-tariff"
+                            className="pf-node-meta"
+                            id="pf-wind-lcoe"
+                            title={t("lcoeWindMetaTitle")}
                           >
-                            {formatUahPerKwhTariffLine(tf)}
+                            {windLcoe}
                           </div>
                         </a>
                       ) : null}

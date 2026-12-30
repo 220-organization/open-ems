@@ -188,7 +188,7 @@
   "nodeEss": "Batterie",
   "essSoc": "SoC {{value}}%",
   "essSocLoading": "SoC …",
-  "nodeMiner": "Miner",
+  "nodeWind": "Wind",
   "nodeEv": "EV-Laden",
   "evHiddenByInverter": "Aggregiertes EV-Laden ist ausgeblendet, während ein Wechselrichter ausgewählt ist",
   "unitMW": "MW",

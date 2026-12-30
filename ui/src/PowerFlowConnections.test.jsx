@@ -51,6 +51,12 @@ it("uses the same track for the arrow and moving dot, and leaves idle tracks pla
     false,
   );
   expect(graph.querySelector("#pf-dot-miner")).toBeNull();
+  const inbound = renderGraph({ miner: true });
+  const [wind, hub] = endpoints(inbound, "miner");
+  expect(parseFloat(wind)).toBeGreaterThan(parseFloat(hub));
+  expect(inbound.querySelector("#pf-line-miner").hasAttribute("marker-mid")).toBe(
+    true,
+  );
   expect(
     renderGraph({ miner: null }).querySelector("#pf-line-miner"),
   ).toBeNull();

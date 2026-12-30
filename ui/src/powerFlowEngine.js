@@ -3,8 +3,26 @@
 export const FLOW_DOT_MOTION_DUR = "2.2s";
 export const LINE_EDGE_INSET = 44;
 
-export const BINANCE_MINER_URL =
-  "https://pool.binance.com/en/statistics?urlParams=k0L2WD9yFZlqcgCbBtRfiu040xT4UPvxRgFKVq0hr4k08962";
+export const UA_GREEN_WIND_URL = "https://uagreen.co/";
+/** Illustrative LCOE shown on the wind-emulation node, UAH per kWh. */
+export const WIND_EMULATION_LCOE_UAH_PER_KWH = 2.58;
+export const WIND_EMULATION_MIN_KW = 2;
+export const WIND_EMULATION_MAX_KW = 7.5;
+
+/**
+ * Landing wind power, watts. Stays inside 2–7.5 kW and drifts slowly
+ * so the node does not sit on one frozen figure.
+ */
+export function emulatedWindPowerW(nowMs = Date.now()) {
+  const t = Number(nowMs) / 1000;
+  if (!Number.isFinite(t)) return WIND_EMULATION_MIN_KW * 1000;
+  const wave = 0.5 + 0.34 * Math.sin(t / 53) + 0.16 * Math.sin(t / 17);
+  const unit = Math.min(1, Math.max(0, wave));
+  const kw =
+    WIND_EMULATION_MIN_KW +
+    unit * (WIND_EMULATION_MAX_KW - WIND_EMULATION_MIN_KW);
+  return Math.round(kw * 100) * 10;
+}
 export const SITE_220KM_HOME = "https://220-km.com/";
 /** Deep link to start flow for a selected charging station (query `station` = port number). */
 export const EV_START_URL = "https://220-km.com/start";
@@ -384,7 +402,7 @@ export function computeWideGeometry(containerW, options = {}) {
   const loadLine = lineCenteredBetween(cx, cy, load.x, load.y);
   const essLine = lineCenteredBetween(ess.x, ess.y, cx, cy);
   const essLineCharging = lineCenteredBetween(cx, cy, ess.x, ess.y);
-  const minerLine = lineCenteredBetween(cx, cy, miner.x, miner.y);
+  const minerLine = lineCenteredBetween(miner.x, miner.y, cx, cy);
   const consumptionLine = lineCenteredBetween(
     cx,
     cy,
