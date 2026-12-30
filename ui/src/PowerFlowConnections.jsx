@@ -103,7 +103,7 @@ export default function PowerFlowConnections({
         !charging,
       ),
     },
-    { id: "miner", active: miner, path: track("minerLine", "right", 0) },
+    { id: "miner", active: miner, path: track("minerLine", "right", 0, true) },
     { id: "cons", active: ev, path: track("consumptionLine", "right", 1) },
   ];
 

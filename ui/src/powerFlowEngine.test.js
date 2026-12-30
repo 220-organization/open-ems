@@ -2,6 +2,9 @@ import {
   aggregateDeyeClusterPower,
   evStationPowerPortsToPoll,
   plantKirchhoffBalance,
+  emulatedWindPowerW,
+  WIND_EMULATION_MAX_KW,
+  WIND_EMULATION_MIN_KW,
   formatInverterOfflineAge,
   formatInverterOfflineLabel,
   formatInverterUpdatedAgo,
@@ -227,5 +230,15 @@ describe("plantKirchhoffBalance", () => {
     });
     expect(bal.loadW).toBe(2700);
     expect(bal.gridW).toBe(2000);
+  });
+});
+
+describe("emulatedWindPowerW", () => {
+  it("stays inside the 2–7.5 kW band", () => {
+    for (let t = 0; t < 24 * 60 * 60 * 1000; t += 60_000) {
+      const kw = emulatedWindPowerW(t) / 1000;
+      expect(kw).toBeGreaterThanOrEqual(WIND_EMULATION_MIN_KW);
+      expect(kw).toBeLessThanOrEqual(WIND_EMULATION_MAX_KW);
+    }
   });
 });

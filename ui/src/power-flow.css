@@ -5876,7 +5876,7 @@ a.pf-node {
 .pf-graph--dashboard #pf-hub {
   grid-area: hub;
 }
-.pf-graph--dashboard #pf-node-miner {
+.pf-graph--dashboard #pf-node-wind {
   grid-area: miner;
 }
 .pf-graph--dashboard #pf-node-load {
@@ -5947,8 +5947,8 @@ a.pf-node {
 .pf-symbol--grid {
   color: #83b9ff;
 }
-.pf-symbol--miner {
-  color: #c1a4ff;
+.pf-symbol--wind {
+  color: #7ddea8;
 }
 .pf-symbol--load {
   color: #6cd8ef;
