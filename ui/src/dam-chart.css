@@ -822,6 +822,8 @@
 
 .dam-date-bar {
   display: inline-flex;
+  max-width: 100%;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -829,7 +831,6 @@
 .dam-date-bar--section {
   width: 100%;
   justify-content: flex-start;
-  flex-wrap: wrap;
   gap: 8px;
 }
 

@@ -2926,32 +2926,22 @@ a.pf-node {
 
 .pf-ev-port-picker {
   display: flex;
-  flex-direction: row;
-  flex-wrap: nowrap;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: 100%;
-  max-width: min(280px, 72vw);
-  pointer-events: auto;
+  gap: 8px;
+  width: min(100%, 420px);
+  margin: 8px auto 0;
 }
 
 .pf-ev-port-picker__select {
-  flex: 1 1 auto;
+  flex: 1;
   min-width: 0;
-  max-width: none;
-  min-height: 32px;
-  padding: 4px 8px;
-  font-size: 11px;
-  line-height: 1.2;
+  min-height: 44px;
+  border-radius: 12px;
+  font-size: 15px;
 }
 
 .pf-ev-port-picker .pf-ev-ports-used-count {
-  flex: 0 0 auto;
-  min-height: 32px;
-  padding: 0 10px;
-  font-size: 11px;
-  white-space: nowrap;
+  min-height: 44px;
+  border-radius: 12px;
 }
 
 .pf-grid-discharge-actions {
@@ -3665,25 +3655,6 @@ a.pf-node {
     align-items: flex-end;
   }
 
-  .pf-ev-port-picker {
-    width: auto;
-    max-width: min(148px, 40vw);
-    gap: 3px;
-    justify-content: flex-end;
-  }
-
-  .pf-ev-port-picker .pf-ev-ports-used-count {
-    display: none;
-  }
-
-  .pf-ev-port-picker__select {
-    flex: 0 1 auto;
-    max-width: 9rem;
-    min-height: 28px;
-    padding: 3px 6px;
-    font-size: 9px;
-  }
-
   .pf-graph .pf-node--graph-share-qr {
     left: 10%;
     bottom: 2px;
@@ -3790,15 +3761,6 @@ a.pf-node {
 
   .pf-graph .pf-node-ev-stack[data-pos="right-bottom"] {
     max-width: min(148px, 42vw);
-  }
-
-  .pf-ev-port-picker {
-    max-width: min(132px, 38vw);
-  }
-
-  .pf-ev-port-picker__select {
-    max-width: 7.75rem;
-    font-size: 8px;
   }
 
   .pf-graph .pf-node--graph-share-qr {
@@ -5862,5 +5824,268 @@ a.pf-node {
 @media (max-width: 991px) {
   .pf-kiosk-wide-actions {
     display: none;
+  }
+}
+
+/* Live dashboard. The kiosk keeps its own square, absolutely positioned layout. */
+.pf-graph--dashboard {
+  container-type: inline-size;
+  width: min(100%, 740px);
+  --pf-line-idle: color-mix(in srgb, var(--pf-label) 32%, transparent);
+  --pf-line-active: #ff51ab;
+}
+
+[data-theme="light"] .pf-graph--dashboard {
+  --pf-line-active: #ce116e;
+}
+
+.pf-graph--dashboard #pf-nodes {
+  --row-pad: clamp(7px, 2cqi, 14px);
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--pf-column) 1fr var(--pf-column);
+  grid-template-rows: repeat(3, 1fr);
+  grid-template-areas:
+    "solar refresh ess"
+    "grid  hub     miner"
+    "load  qr      ev";
+}
+
+.pf-graph--dashboard #pf-nodes > * {
+  position: relative;
+  inset: auto;
+  transform: none;
+  min-width: 0;
+  max-width: none;
+  width: auto;
+  margin-block: var(--row-pad);
+}
+
+.pf-graph--dashboard #pf-node-solar {
+  grid-area: solar;
+}
+.pf-graph--dashboard .pf-graph-refresh-wrap {
+  grid-area: refresh;
+}
+.pf-graph--dashboard #pf-node-ess {
+  grid-area: ess;
+}
+.pf-graph--dashboard .pf-node-stack {
+  grid-area: grid;
+}
+.pf-graph--dashboard #pf-hub {
+  grid-area: hub;
+}
+.pf-graph--dashboard #pf-node-miner {
+  grid-area: miner;
+}
+.pf-graph--dashboard #pf-node-load {
+  grid-area: load;
+}
+.pf-graph--dashboard .pf-node--graph-share-qr {
+  grid-area: qr;
+}
+.pf-graph--dashboard .pf-node-ev-stack {
+  grid-area: ev;
+}
+
+.pf-graph--dashboard #pf-nodes .pf-node:not(.pf-node--graph-share-qr) {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  min-height: clamp(110px, 27cqi, 166px);
+  justify-content: center;
+  gap: clamp(4px, 1cqi, 8px);
+  padding: clamp(9px, 2.4cqi, 18px) 1cqi;
+  border-radius: clamp(16px, 4cqi, 23px);
+  border-color: color-mix(in srgb, var(--pf-label) 16%, transparent);
+  background: color-mix(in srgb, var(--pf-surface-elev) 64%, var(--pf-page-bg));
+  font-family: var(--pf-font-sans);
+  box-shadow: none;
+}
+
+.pf-graph--dashboard #pf-nodes .pf-node[data-active="true"] {
+  border-color: color-mix(in srgb, var(--pf-line-active) 65%, transparent);
+  background: var(--pf-surface-elev);
+}
+
+.pf-graph--dashboard #pf-nodes .pf-node:is(button, a, [role="button"]) {
+  cursor: pointer;
+}
+
+.pf-graph--dashboard #pf-nodes .pf-node:is(button, a, [role="button"]):hover {
+  border-color: var(--pf-line-active);
+}
+
+.pf-graph--dashboard .pf-node:focus-visible {
+  outline: 2px solid var(--pf-line-active);
+  outline-offset: 3px;
+}
+
+.pf-graph--dashboard #pf-nodes :is(.pf-node-icon, .pf-solar-header) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  margin: 0;
+  font-size: clamp(24px, 6cqi, 34px);
+  opacity: 1;
+}
+
+.pf-symbol {
+  display: block;
+}
+.pf-symbol--solar,
+.pf-symbol--cloudy {
+  color: #ffca64;
+}
+.pf-symbol--battery,
+.pf-symbol--charging {
+  color: #66e4b7;
+}
+.pf-symbol--grid {
+  color: #83b9ff;
+}
+.pf-symbol--miner {
+  color: #c1a4ff;
+}
+.pf-symbol--load {
+  color: #6cd8ef;
+}
+.pf-node-icon--ev-logo {
+  display: block;
+  width: auto;
+  height: 1.15em;
+  aspect-ratio: 109 / 59;
+  /* Match the 220 EMS wordmark without recoloring the shared 220-km.com asset. */
+  background: linear-gradient(90deg, #ff6680, #ff4da9 45%, #cd42d7);
+  -webkit-mask: var(--pf-ev-logo) center / contain no-repeat;
+  mask: var(--pf-ev-logo) center / contain no-repeat;
+}
+
+[data-theme="light"] .pf-symbol:not(.pf-symbol--refresh) {
+  filter: brightness(0.58) saturate(1.6);
+}
+
+.pf-graph--dashboard #pf-nodes .pf-node-label {
+  margin: 0;
+  font-size: clamp(11.5px, 3.55cqi, 17px);
+  line-height: 1.2;
+  text-transform: none;
+  letter-spacing: -0.02em;
+  color: var(--pf-label);
+}
+
+.pf-graph--dashboard #pf-nodes .pf-node-value {
+  max-width: 100%;
+  font-family: var(--pf-font-sans);
+  font-size: clamp(15px, 4.65cqi, 26px);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+#pf-graph.pf-graph--dashboard
+  #pf-nodes
+  .pf-node-value:not(.pf-node-value--offline) {
+  color: var(--pf-value);
+}
+
+.pf-graph--dashboard #pf-nodes .pf-node-value--offline {
+  font-size: clamp(13px, 3.4cqi, 18px);
+}
+
+.pf-graph--dashboard
+  #pf-nodes
+  :is(.pf-node-meta, .pf-node-sub, .pf-ess-status, .pf-solar-today-near-icon) {
+  max-width: 100%;
+  margin: 0;
+  font: 500 clamp(11px, 2.95cqi, 14px)/1.25 var(--pf-font-sans);
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.pf-graph--dashboard
+  #pf-nodes
+  :is(.pf-node-meta, .pf-node-solar-forecast, .pf-solar-today-near-icon) {
+  color: color-mix(in srgb, var(--pf-label) 86%, var(--pf-page-bg));
+}
+
+.pf-graph--dashboard :is(.pf-node-meta, .pf-node-sub):empty {
+  display: none;
+}
+
+.pf-graph--dashboard
+  #pf-nodes
+  > :is(.pf-graph-refresh-wrap, .pf-node--graph-share-qr, .pf-hub) {
+  place-self: center;
+  margin: 0;
+}
+
+.pf-graph--dashboard .pf-graph-updated {
+  width: 29cqi;
+  text-align: center;
+  white-space: normal;
+}
+
+.pf-graph--dashboard #pf-nodes .pf-hub {
+  justify-content: center;
+  width: 20cqi;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1px solid var(--pf-border-strong);
+  background: var(--pf-page-bg);
+  box-shadow: inset 0 0 24px var(--pf-divider);
+}
+
+.pf-graph--dashboard .pf-hub-logo-stage {
+  max-width: 16cqi;
+  max-height: 12cqi;
+}
+
+/* Keep long partner names clear of the horizontal power arrows. */
+.pf-graph--dashboard #pf-nodes .pf-hub-label {
+  position: absolute;
+  bottom: calc(100% + 3cqi);
+  width: 23cqi;
+  margin: 0;
+  color: var(--pf-label);
+  font:
+    600 clamp(9px, 2.7cqi, 13px)/1.15 Arial,
+    sans-serif;
+  text-transform: none;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+  text-shadow: none;
+}
+
+.pf-graph--dashboard #pf-nodes .pf-node--graph-share-qr {
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  box-shadow: none;
+}
+
+.pf-graph--dashboard .pf-node--graph-share-qr img {
+  width: min(20cqi, 106px);
+}
+
+.pf-graph--dashboard .pf-line {
+  stroke-width: 2;
+}
+
+.pf-graph--dashboard .pf-line[data-active="true"] {
+  stroke-width: 2.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-graph--dashboard .pf-flow-dot {
+    display: none;
+  }
+  .pf-graph--dashboard .pf-node-value-loader__ring {
+    animation: none;
   }
 }
