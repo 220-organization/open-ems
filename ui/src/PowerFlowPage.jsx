@@ -8542,7 +8542,7 @@ export default function PowerFlowPage({
       role="img"
       aria-label="220-km.com"
       style={{
-        "--pf-ev-logo": `url("${process.env.PUBLIC_URL || ""}/static/220-km-wordmark.svg")`,
+        "--pf-ev-logo": `url("${process.env.PUBLIC_URL || ""}/static/220-km-wordmark-mask.svg")`,
       }}
     />
   );
