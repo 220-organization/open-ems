@@ -4231,26 +4231,10 @@ export default function PowerFlowPage({
     setNodePopup(null);
   }, []);
 
-  const openNodePopup = useCallback((event, options = {}) => {
-    if (!event?.currentTarget) return;
+  const openNodePopup = useCallback((event, kind) => {
     event.preventDefault();
     event.stopPropagation();
-    if (options.variant) {
-      setNodePopup(options);
-      return;
-    }
-    const html = String(event.currentTarget.innerHTML || "").replace(
-      /\sid="[^"]*"/g,
-      "",
-    );
-    if (!html) return;
-    setNodePopup({
-      variant: "html",
-      html,
-      title: options.title ? String(options.title) : "",
-      actionHref: options.actionHref ? String(options.actionHref) : "",
-      actionLabel: options.actionLabel ? String(options.actionLabel) : "",
-    });
+    setNodePopup(kind);
   }, []);
 
   useEffect(() => {
@@ -8492,6 +8476,32 @@ export default function PowerFlowPage({
     graphOffGrid,
   );
 
+  const essPower = nodePower(
+    graphDisplayEssW == null ? null : Math.abs(graphDisplayEssW),
+  );
+  function getLoadPower() {
+    if (graphInverterOffline) return nodePower(null);
+    if (selHuaweiStationCode) return nodePower(displayLoadW);
+    if (selPlantId) {
+      return plantLiveLoading && displayLoadW == null
+        ? "…"
+        : formatPower(displayLoadW, t, bcp47);
+    }
+    if (loadValuePending) return "…";
+    if (!essAnySelected && !evOnlyFocusMode && !fleetLoadTelemetryActive)
+      return "—";
+    return formatPower(graphDisplayLoadW, t, bcp47);
+  }
+
+  const loadPower = getLoadPower();
+  const batteryLcoe =
+    !referenceLcoe.loading && referenceLcoe.ok
+      ? formatUahPerKwhTariffLine(referenceLcoe.batteryUahPerKwh)
+      : "";
+  const solarLcoe =
+    !referenceLcoe.loading && referenceLcoe.ok
+      ? formatUahPerKwhTariffLine(referenceLcoe.solarUahPerKwh)
+      : "";
   const evLogo = (
     <span
       className="pf-node-icon pf-node-icon--ev-logo"
@@ -8591,13 +8601,83 @@ export default function PowerFlowPage({
     />
   );
 
-  const popupUpdatedAt = (
-    <InverterUpdatedAgo
-      collectionTimeSec={flowUpdatedAtSec}
-      t={t}
-      variant="popup"
-    />
-  );
+  const popupDetails =
+    nodePopup &&
+    {
+      solar: {
+        title: t("nodeSolar"),
+        icon: (
+          <span
+            role={solarForecastIconAria ? "img" : undefined}
+            aria-label={solarForecastIconAria}
+            title={solarForecastIconAria}
+          >
+            <PowerFlowIcon name={solarCloudy ? "cloudy" : "solar"} />
+          </span>
+        ),
+        power: solarPower,
+        detailLabel: t("flowCostEstimate"),
+        detail: solarLcoe,
+        detailTitle: t("lcoeSolarMetaTitle"),
+      },
+      grid: {
+        title: t("nodeGrid"),
+        icon: <PowerFlowIcon name="grid" />,
+        powerLabel: gridSelling ? t("gridSelling") : undefined,
+        power: gridPower,
+        detailLabel: t("flowGridTariff"),
+        detailTitle: t("gridDamTariffNodeTitle"),
+        detail:
+          gridDamTariffUahPerKwh == null
+            ? "—"
+            : formatUahPerKwhTariffLine(gridDamTariffUahPerKwh),
+      },
+      ev: {
+        title: t("nodeEv"),
+        icon: evLogo,
+        power: evPower,
+        detailLabel: t(
+          evReading.sessions != null ? "flowActiveSessions" : "flowEvTariff",
+        ),
+        detail: evReading.sessions ?? evTariff,
+        actionHref: evReading.href,
+        actionLabel: t("flowOpenEvStation"),
+      },
+      load: {
+        title: t("nodeLoad"),
+        icon: <PowerFlowIcon name="load" />,
+        power: loadPower,
+      },
+      ess: {
+        title: t("nodeEss"),
+        icon: (
+          <PowerFlowIcon
+            name={graphDisplayEssCharging ? "charging" : "battery"}
+          />
+        ),
+        powerLabel: graphDisplayEssW
+          ? t(
+              graphDisplayEssCharging
+                ? "powerLimitCharge"
+                : "powerLimitDischarge",
+            )
+          : undefined,
+        power: essPower,
+        detailLabel: t("flowCostEstimate"),
+        detail: batteryLcoe,
+        detailTitle: t("lcoeBatteryMetaTitle"),
+      },
+      wind: {
+        title: windLabel,
+        icon: <PowerFlowIcon name="wind" />,
+        power: windPower,
+        detailLabel: t("flowCostEstimate"),
+        detail: windLcoe,
+        detailTitle: t("lcoeWindMetaTitle"),
+        actionHref: UA_GREEN_WIND_URL,
+        actionLabel: t("flowOpenUaGreen"),
+      },
+    }[nodePopup];
 
   return (
     <KwhCalibrationProvider inverterSn={selInverterSn} t={t}>
@@ -8854,18 +8934,10 @@ export default function PowerFlowPage({
                         data-active={solarFlowActive ? "true" : "false"}
                         role="button"
                         tabIndex={0}
-                        onClick={(e) =>
-                          openNodePopup(e, {
-                            variant: "solar",
-                            title: t("nodeSolar"),
-                          })
-                        }
+                        onClick={(e) => openNodePopup(e, "solar")}
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === " ")
-                            openNodePopup(e, {
-                              variant: "solar",
-                              title: t("nodeSolar"),
-                            });
+                            openNodePopup(e, "solar");
                         }}
                       >
                         <div className="pf-solar-header">
@@ -8937,11 +9009,7 @@ export default function PowerFlowPage({
                           id="pf-solar-lcoe"
                           title={t("lcoeSolarMetaTitle")}
                         >
-                          {!referenceLcoe.loading && referenceLcoe.ok
-                            ? formatUahPerKwhTariffLine(
-                                referenceLcoe.solarUahPerKwh,
-                              )
-                            : ""}
+                          {solarLcoe}
                         </div>
                       </div>
                       <div
@@ -8970,12 +9038,7 @@ export default function PowerFlowPage({
                           className="pf-node"
                           id="pf-node-grid"
                           data-active={gridFlowActive ? "true" : "false"}
-                          onClick={(e) =>
-                            openNodePopup(e, {
-                              variant: "grid",
-                              title: t("nodeGrid"),
-                            })
-                          }
+                          onClick={(e) => openNodePopup(e, "grid")}
                         >
                           <span className="pf-node-icon" aria-hidden>
                             {kioskMode ? "⚡" : <PowerFlowIcon name="grid" />}
@@ -9017,12 +9080,10 @@ export default function PowerFlowPage({
                         data-active={loadFlowActive ? "true" : "false"}
                         role="button"
                         tabIndex={0}
-                        onClick={(e) =>
-                          openNodePopup(e, { title: t("nodeLoad") })
-                        }
+                        onClick={(e) => openNodePopup(e, "load")}
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === " ")
-                            openNodePopup(e, { title: t("nodeLoad") });
+                            openNodePopup(e, "load");
                         }}
                       >
                         <span className="pf-node-icon" aria-hidden>
@@ -9036,64 +9097,7 @@ export default function PowerFlowPage({
                           )}
                           id="pf-val-load"
                         >
-                          {graphInverterOffline ? (
-                            <InverterOfflineLabel
-                              collectionTimeSec={flowUpdatedAtSec}
-                              t={t}
-                            />
-                          ) : !essAnySelected ? (
-                            evOnlyFocusMode ? (
-                              evStationPowerLoading &&
-                              evStationPowerW == null ? (
-                                "…"
-                              ) : (
-                                formatPower(graphDisplayLoadW, t, bcp47)
-                              )
-                            ) : fleetDeyePollBusy ? (
-                              "…"
-                            ) : fleetLoadTelemetryActive ? (
-                              formatPower(displayLoadW, t, bcp47)
-                            ) : (
-                              formatPower(null, t, bcp47)
-                            )
-                          ) : selPlantId ? (
-                            plantLiveLoading && displayLoadW == null ? (
-                              "…"
-                            ) : displayLoadW != null ? (
-                              formatPower(displayLoadW, t, bcp47)
-                            ) : (
-                              formatPower(null, t, bcp47)
-                            )
-                          ) : selGridlabDeviceId ? (
-                            gridlabLiveLoading ? (
-                              "…"
-                            ) : displayLoadW != null ? (
-                              formatPower(displayLoadW, t, bcp47)
-                            ) : (
-                              formatPower(null, t, bcp47)
-                            )
-                          ) : selUbetterSn ? (
-                            ubetterLiveLoading ? (
-                              "…"
-                            ) : displayLoadW != null ? (
-                              formatPower(displayLoadW, t, bcp47)
-                            ) : (
-                              formatPower(null, t, bcp47)
-                            )
-                          ) : selHuaweiStationCode ? (
-                            formatHuaweiPowerFlowNodeValue(
-                              huaweiLiveLoading,
-                              displayLoadW,
-                              t,
-                              bcp47,
-                            )
-                          ) : deyeLiveLoading ? (
-                            "…"
-                          ) : displayLoadW != null ? (
-                            formatPower(displayLoadW, t, bcp47)
-                          ) : (
-                            formatPower(null, t, bcp47)
-                          )}
+                          {loadPower}
                         </span>
                       </div>
                       <div className="pf-hub" id="pf-hub">
@@ -9108,9 +9112,7 @@ export default function PowerFlowPage({
                         data-pos="right-top"
                         id="pf-node-ess"
                         data-active={essActive ? "true" : "false"}
-                        onClick={(e) =>
-                          openNodePopup(e, { title: t("nodeEss") })
-                        }
+                        onClick={(e) => openNodePopup(e, "ess")}
                       >
                         <span
                           className="pf-node-icon"
@@ -9144,38 +9146,9 @@ export default function PowerFlowPage({
                           )}
                           id="pf-val-ess"
                         >
-                          {graphInverterOffline ? (
-                            <InverterOfflineLabel
-                              collectionTimeSec={flowUpdatedAtSec}
-                              t={t}
-                            />
-                          ) : selHuaweiStationCode ? (
-                            formatHuaweiPowerFlowNodeValue(
-                              huaweiLiveLoading,
-                              graphDisplayEssW != null
-                                ? Math.abs(graphDisplayEssW)
-                                : null,
-                              t,
-                              bcp47,
-                            )
-                          ) : evOnlyGraphLoading ? (
-                            "…"
-                          ) : (
-                            formatPower(
-                              graphDisplayEssW != null
-                                ? Math.abs(graphDisplayEssW)
-                                : null,
-                              t,
-                              bcp47,
-                            )
-                          )}
+                          {essPower}
                         </span>
-                        {(selInverterSn ||
-                          selUbetterSn ||
-                          selPlantId ||
-                          selGridlabDeviceId) &&
-                        essSocPercent != null &&
-                        Number.isFinite(essSocPercent) ? (
+                        {essSocHasKey ? (
                           <span
                             className={`pf-node-sub pf-ess-soc ${essSocBandClassName(essSocPercent)}`.trim()}
                             id="pf-ess-soc"
@@ -9198,11 +9171,7 @@ export default function PowerFlowPage({
                           id="pf-ess-lcoe"
                           title={t("lcoeBatteryMetaTitle")}
                         >
-                          {!referenceLcoe.loading && referenceLcoe.ok
-                            ? formatUahPerKwhTariffLine(
-                                referenceLcoe.batteryUahPerKwh,
-                              )
-                            : ""}
+                          {batteryLcoe}
                         </div>
                       </button>
                       {showWindNode ? (
@@ -9214,13 +9183,7 @@ export default function PowerFlowPage({
                           target="_blank"
                           rel="noopener noreferrer"
                           data-active={windFlowActive ? "true" : "false"}
-                          onClick={(e) =>
-                            openNodePopup(e, {
-                              title: windLabel,
-                              actionHref: UA_GREEN_WIND_URL,
-                              actionLabel: t("flowOpenUaGreen"),
-                            })
-                          }
+                          onClick={(e) => openNodePopup(e, "wind")}
                         >
                           <span className="pf-node-icon" aria-hidden>
                             {kioskMode ? "🌬️" : <PowerFlowIcon name="wind" />}
@@ -9253,12 +9216,7 @@ export default function PowerFlowPage({
                             rel="noopener noreferrer"
                             data-active={evFlowActive ? "true" : "false"}
                             title={evReading.title}
-                            onClick={(e) =>
-                              openNodePopup(e, {
-                                variant: "ev",
-                                title: t("nodeEv"),
-                              })
-                            }
+                            onClick={(e) => openNodePopup(e, "ev")}
                           >
                             {evContent}
                           </a>
@@ -9269,12 +9227,7 @@ export default function PowerFlowPage({
                             id="pf-node-ev"
                             data-active="false"
                             title={t("evHiddenByInverter")}
-                            onClick={(e) =>
-                              openNodePopup(e, {
-                                variant: "ev",
-                                title: t("nodeEv"),
-                              })
-                            }
+                            onClick={(e) => openNodePopup(e, "ev")}
                           >
                             {evContent}
                           </button>
@@ -10949,7 +10902,7 @@ export default function PowerFlowPage({
             t={t}
           />
 
-          {nodePopup ? (
+          {popupDetails ? (
             <div
               className="pf-modal-backdrop pf-node-popup-backdrop"
               role="presentation"
@@ -10959,80 +10912,51 @@ export default function PowerFlowPage({
                 className="pf-modal pf-node-popup-modal"
                 role="dialog"
                 aria-modal="true"
-                aria-label={nodePopup.title || "Node details"}
+                aria-label={popupDetails.title}
                 onClick={(e) => e.stopPropagation()}
               >
-                {nodePopup.variant === "solar" ? (
-                  <SolarNodePopupContent
-                    deviceSn={selInverterSn}
-                    solarForecast={solarForecast}
-                    power={solarPower}
-                    solarForecastIconAria={solarForecastIconAria}
-                    updatedAt={popupUpdatedAt}
-                    onClose={closeNodePopup}
-                    lcoeLine={
-                      !referenceLcoe.loading && referenceLcoe.ok
-                        ? formatUahPerKwhTariffLine(
-                            referenceLcoe.solarUahPerKwh,
-                          )
-                        : ""
-                    }
-                    t={t}
-                  />
-                ) : nodePopup.variant === "grid" ? (
-                  <FlowNodeDetails
-                    kind="grid"
-                    title={t("nodeGrid")}
-                    icon={<PowerFlowIcon name="grid" />}
-                    updatedAt={popupUpdatedAt}
-                    onClose={closeNodePopup}
-                    powerLabel={gridSelling ? t("gridSelling") : undefined}
-                    power={gridPower}
-                    detailLabel={t("flowGridTariff")}
-                    detailTitle={t("gridDamTariffNodeTitle")}
-                    detail={
-                      gridDamTariffUahPerKwh == null
-                        ? "—"
-                        : formatUahPerKwhTariffLine(gridDamTariffUahPerKwh)
-                    }
-                    t={t}
-                  />
-                ) : nodePopup.variant === "ev" ? (
-                  <FlowNodeDetails
-                    kind="ev"
-                    title={t("nodeEv")}
-                    icon={evLogo}
-                    updatedAt={popupUpdatedAt}
-                    onClose={closeNodePopup}
-                    power={evPower}
-                    detailLabel={t(
-                      evReading.sessions != null
-                        ? "flowActiveSessions"
-                        : "flowEvTariff",
-                    )}
-                    detail={evReading.sessions ?? evTariff}
-                    actionHref={evReading.href}
-                    t={t}
-                  />
-                ) : (
-                  <>
-                    {popupUpdatedAt}
-                    <div
-                      className="pf-node pf-node-popup-tile"
-                      dangerouslySetInnerHTML={{ __html: nodePopup.html }}
+                <FlowNodeDetails
+                  {...popupDetails}
+                  kind={nodePopup}
+                  updatedAt={
+                    <InverterUpdatedAgo
+                      collectionTimeSec={flowUpdatedAtSec}
+                      t={t}
+                      variant="popup"
                     />
-                  </>
-                )}
-                {nodePopup.actionHref ? (
-                  <a
-                    className="pf-modal-btn pf-modal-btn--primary pf-node-popup-link"
-                    href={nodePopup.actionHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    {nodePopup.actionLabel || nodePopup.actionHref}
-                  </a>
-                ) : null}
+                  }
+                  onClose={closeNodePopup}
+                  t={t}
+                >
+                  {nodePopup === "solar" && (
+                    <SolarNodePopupContent
+                      deviceSn={selInverterSn}
+                      solarForecast={solarForecast}
+                      t={t}
+                    />
+                  )}
+                  {nodePopup === "ess" && (essSocHasKey || essSocPending) && (
+                    <div
+                      className={`pf-details__soc pf-ess-soc ${essSocHasKey ? essSocBandClassName(essSocPercent) : ""}`}
+                    >
+                      <span>{t("flowChargeLevel")}</span>
+                      <strong>
+                        {essSocHasKey
+                          ? `${inverterSocFmt.format(essSocPercent)}%`
+                          : "…"}
+                      </strong>
+                      {essSocHasKey && (
+                        <div className="pf-details__track" aria-hidden="true">
+                          <div
+                            style={{
+                              width: `${Math.min(100, Math.max(0, essSocPercent))}%`,
+                            }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </FlowNodeDetails>
               </div>
             </div>
           ) : null}

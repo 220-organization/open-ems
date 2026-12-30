@@ -1,6 +1,19 @@
 import { useEffect, useRef } from 'react';
 import './flowNodeDetails.css';
 
+function Reading({ value }) {
+  // Keep the localized digits intact, including nonbreaking thousands separators.
+  const parts = typeof value === 'string' && value.match(/^([\d.,\s]+)\s(\S+)$/u);
+  if (!parts) {
+    return <dd className={typeof value === 'number' ? undefined : 'pf-details__status'}>{value}</dd>;
+  }
+  return (
+    <dd>
+      {parts[1]} <span className="pf-details__unit">{parts[2]}</span>
+    </dd>
+  );
+}
+
 export default function FlowNodeDetails({
   kind,
   icon,
@@ -12,6 +25,7 @@ export default function FlowNodeDetails({
   detail,
   detailTitle,
   actionHref,
+  actionLabel,
   onClose,
   t,
   children,
@@ -47,19 +61,19 @@ export default function FlowNodeDetails({
       <dl className="pf-details__metrics">
         <div>
           <dt>{powerLabel || t('flowPowerNow')}</dt>
-          <dd>{power}</dd>
+          <Reading value={power} />
         </div>
         {detail != null && detail !== '' && (
           <div title={detailTitle}>
             <dt>{detailLabel}</dt>
-            <dd>{detail}</dd>
+            <Reading value={detail} />
           </div>
         )}
       </dl>
       {children}
       {actionHref && (
         <a className="pf-details__action" href={actionHref} target="_blank" rel="noopener noreferrer">
-          {t('flowOpenEvStation')}
+          {actionLabel}
           <svg width="19" height="19" viewBox="0 0 20 20" fill="none" aria-hidden="true">
             <path
               d="M5 15 15 5M5 5h10v10"

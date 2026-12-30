@@ -9,13 +9,13 @@
   place-items: center;
   min-height: 120px;
   text-align: center;
-  font-size: 14px;
+  font-size: clamp(16px, 4.5cqi, 20px);
 }
 
 .solar-insolation-day-graph__plot {
   --position: calc((var(--hour) + 0.5) * 100% / 24);
   position: relative;
-  padding-top: 36px;
+  padding-top: 42px;
 }
 
 .solar-insolation-day-graph__bars,
@@ -28,7 +28,7 @@
   position: relative;
   grid-template-rows: 100%;
   align-items: end;
-  height: clamp(96px, 15vh, 132px);
+  height: clamp(104px, 21vh, 260px);
   background: linear-gradient(var(--detail-rule) 1px, transparent 1px) top / 100% 50%;
   border-bottom: 1px solid var(--detail-rule);
 }
@@ -61,7 +61,7 @@
 .solar-insolation-day-graph__plot::before {
   content: "";
   position: absolute;
-  top: 28px;
+  top: 34px;
   bottom: 0;
   left: var(--position);
   border-left: 1px dashed var(--detail-focus);
@@ -70,13 +70,13 @@
 .solar-insolation-day-graph__reading {
   position: absolute;
   top: 0;
-  left: clamp(54px, var(--position), 100% - 54px);
+  left: clamp(65px, var(--position), 100% - 65px);
   transform: translateX(-50%);
-  width: 108px;
+  width: 130px;
   text-align: center;
-  font-size: 13px;
+  font-size: clamp(15px, 4.4cqi, 17px);
   font-weight: 650;
-  line-height: 28px;
+  line-height: 34px;
   border-radius: 9px;
   color: var(--detail-focus);
   background: color-mix(in srgb, var(--detail-focus) 10%, transparent);
@@ -113,7 +113,7 @@
 
 .solar-insolation-day-graph__axis {
   margin-top: 11px;
-  font-size: 12px;
+  font-size: clamp(12px, 4cqi, 17px);
   font-weight: 550;
   line-height: 1.25;
 }
@@ -125,3 +125,13 @@
 
 .solar-insolation-day-graph__axis span:first-child { justify-self: start; }
 .solar-insolation-day-graph__axis span:last-child { justify-self: end; }
+
+@media (max-height: 800px) {
+  .solar-insolation-day-graph {
+    margin-top: 10px;
+  }
+
+  .solar-insolation-day-graph__bars {
+    height: clamp(84px, 26vh - 56px, 152px);
+  }
+}

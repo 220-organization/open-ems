@@ -1,5 +1,4 @@
 .pf-details--solar {
-  --detail-top: #382937;
   --solar-tint: #ffb34019;
   --solar-accent: #ffd180;
   --solar-border: #ffb845;
@@ -7,7 +6,6 @@
 }
 
 [data-theme="light"] .pf-details--solar {
-  --detail-top: #fff5dd;
   --solar-tint: #fff3d8;
   --solar-accent: #914805;
   --solar-border: #e48a17;
@@ -24,18 +22,18 @@
 
 .pf-solar-popup__hint {
   color: var(--detail-muted);
-  font-size: 14px;
+  font-size: clamp(16px, 4.5cqi, 20px);
   margin: 18px 0 0;
 }
 
 .pf-solar-popup__forecast {
   border-top: 1px solid var(--detail-rule);
-  padding-top: 18px;
-  margin-top: 20px;
+  padding-top: var(--detail-space);
+  margin-top: var(--detail-space);
 }
 
 .pf-solar-popup__forecast h3 {
-  font: 700 17px/1.2 var(--pf-font-sans);
+  font: 700 clamp(19px, 5cqi, 26px)/1.2 var(--pf-font-sans);
   margin: 0 0 12px;
   letter-spacing: -0.02em;
 }
@@ -52,19 +50,19 @@
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  min-height: 56px;
-  padding: 10px clamp(10px, 3vw, 14px);
+  min-height: clamp(62px, 13cqi, 82px);
+  padding: 10px clamp(10px, 3cqi, 22px);
   border: 1px solid var(--detail-rule);
   border-radius: 14px;
   background: var(--detail-soft);
-  font: 600 14px/1.25 var(--pf-font-sans);
+  font: 600 clamp(16px, 4.3cqi, 21px)/1.25 var(--pf-font-sans);
   color: var(--detail-muted);
   cursor: pointer;
 }
 
 .pf-solar-popup__day strong {
   white-space: nowrap;
-  font-size: 21px;
+  font-size: clamp(25px, 6cqi, 36px);
   color: var(--detail-ink);
   letter-spacing: -0.035em;
 }
@@ -83,8 +81,24 @@
   border-color: var(--solar-border);
 }
 
-@container (max-width: 349px) {
+@container (max-width: 430px) {
   .pf-solar-popup__day {
     flex-direction: column;
+  }
+}
+
+@media (max-height: 800px) {
+  .pf-details--solar:has(.pf-solar-popup__forecast) {
+    --detail-space: clamp(9px, 7vh - 31px, 20px);
+  }
+
+  .pf-solar-popup__day {
+    min-height: 54px;
+    padding-block: 6px;
+    gap: 1px;
+  }
+
+  .pf-solar-popup__forecast h3 {
+    margin-bottom: 8px;
   }
 }
