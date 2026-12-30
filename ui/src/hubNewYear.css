@@ -1,0 +1,26 @@
+.pf-hub-logo-stage:has(.pf-hub-new-year) {
+  position: relative;
+}
+
+.pf-hub-new-year {
+  --pf-ice: #9de6ff;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  color: #ffda7c;
+  filter: drop-shadow(0 1px 1px #30143e33);
+}
+
+[data-theme="light"] .pf-hub-new-year {
+  --pf-ice: #379ed4;
+  color: #efa31d;
+}
+
+.pf-graph--dashboard #pf-nodes .pf-hub:has(.pf-hub-new-year) {
+  background: radial-gradient(circle, var(--pf-page-bg) 42%, #85c9ff26), var(--pf-page-bg);
+  border-color: #86caff80;
+  box-shadow: inset 0 0 10px #79bbff20;
+}

@@ -33,6 +33,7 @@ import PeakExportHourlyChartModal from "./PeakExportHourlyChartModal";
 import MonthlyRetailTariffChartModal from "./MonthlyRetailTariffChartModal";
 import MonthlyExportChartModal from "./MonthlyExportChartModal";
 import GridBalancingChartModal from "./GridBalancingChartModal";
+import FlowNodeDetails from "./FlowNodeDetails";
 import SolarNodePopupContent from "./SolarNodePopupContent";
 import RoiStackStatistics from "./RoiStackStatistics";
 import {
@@ -4274,6 +4275,10 @@ export default function PowerFlowPage({
     if (!event?.currentTarget) return;
     event.preventDefault();
     event.stopPropagation();
+    if (options.variant) {
+      setNodePopup(options);
+      return;
+    }
     const html = String(event.currentTarget.innerHTML || "").replace(
       /\sid="[^"]*"/g,
       "",
@@ -4287,16 +4292,6 @@ export default function PowerFlowPage({
       actionLabel: options.actionLabel ? String(options.actionLabel) : "",
     });
   }, []);
-
-  const openSolarNodePopup = useCallback(
-    (event) => {
-      if (!event?.currentTarget) return;
-      event.preventDefault();
-      event.stopPropagation();
-      setNodePopup({ variant: "solar", title: t("nodeSolar") });
-    },
-    [t],
-  );
 
   useEffect(() => {
     peakDamEnabledRef.current = peakDamDischargeEnabled;
@@ -8522,6 +8517,35 @@ export default function PowerFlowPage({
       }
     : { "--pf-column": `${FLOW_COLUMN * 100}%` };
 
+  // Keep the dialog and the diagram on the same live values while the dialog is open.
+  const nodePower = (watts, offGrid = false) => {
+    if (graphInverterOffline) {
+      return (
+        <InverterOfflineLabel collectionTimeSec={flowUpdatedAtSec} t={t} />
+      );
+    }
+    if (offGrid) return t("gridOffGrid");
+    if (selHuaweiStationCode) {
+      return formatHuaweiPowerFlowNodeValue(huaweiLiveLoading, watts, t, bcp47);
+    }
+    return evOnlyGraphLoading ? "…" : formatPower(watts, t, bcp47);
+  };
+  const solarPower = nodePower(graphDisplaySolarW);
+  const gridPower = nodePower(
+    graphDisplayGridW == null ? null : Math.abs(graphDisplayGridW),
+    graphOffGrid,
+  );
+
+  const evLogo = (
+    <span
+      className="pf-node-icon pf-node-icon--ev-logo"
+      role="img"
+      aria-label="220-km.com"
+      style={{
+        "--pf-ev-logo": `url("${process.env.PUBLIC_URL || ""}/static/220-km-wordmark.svg")`,
+      }}
+    />
+  );
   const evHeading = (
     <>
       {kioskMode ? (
@@ -8529,16 +8553,74 @@ export default function PowerFlowPage({
           <EvCarMark className="pf-node-icon__tesla" />
         </span>
       ) : (
-        <span
-          className="pf-node-icon pf-node-icon--ev-logo"
-          role="img"
-          aria-label="220-km.com"
-          style={{
-            "--pf-ev-logo": `url("${process.env.PUBLIC_URL || ""}/static/220-km-wordmark.svg")`,
-          }}
-        />
+        evLogo
       )}
       <span className="pf-node-label">{t("nodeEv")}</span>
+    </>
+  );
+
+  function getEvReading() {
+    if (stationFilter.trim()) {
+      return {
+        watts: evStationPowerW,
+        pending: evStationPowerLoading && evStationPowerW == null,
+        href: evStationOpenHref,
+        title: t("stationLabel"),
+      };
+    }
+    if (selEvPortsAggregate) {
+      const groupLabel =
+        selEvPortsAcdc === "ac"
+          ? "essEvPortsAc"
+          : selEvPortsAcdc === "bb"
+            ? "essEvPortsBlockbaster"
+            : "essEvPortsDc";
+      return {
+        watts: evPortsDisplayPowerW,
+        pending: evPortsLive.loading && evPortsDisplayPowerW == null,
+        href: SITE_220KM_HOME,
+        title: t(groupLabel),
+        sessions: evPortsLive.activeSessions,
+      };
+    }
+    if (plantHasEvPorts) {
+      return {
+        watts: plantEvDisplayPowerW,
+        pending: evStationPowerLoading && plantEvDisplayPowerW == null,
+        href: evStationOpenHref,
+        title: t("adminPlantEvPorts"),
+      };
+    }
+    if (showEvAggregate) {
+      return {
+        watts: aggregateEvFlowW,
+        pending: evBusy,
+        href: SITE_220KM_HOME,
+      };
+    }
+    return { watts: null };
+  }
+
+  const evReading = getEvReading();
+  const evPower = evReading.pending
+    ? "…"
+    : formatPower(evReading.watts, t, bcp47);
+  const evTariff =
+    evDisplayTariffUahPerKwh != null
+      ? formatUahPerKwhTariffLine(evDisplayTariffUahPerKwh)
+      : "";
+  const evContent = (
+    <>
+      {evHeading}
+      <span className={pfNodeValueClass(evReading.pending)} id="pf-val-ev">
+        {evPower}
+      </span>
+      <div className="pf-node-meta" id="pf-ev-tariff">
+        {evReading.sessions != null
+          ? evReading.sessions > 0 &&
+            t("essEvPortsActiveCount", { count: evReading.sessions })
+          : evTariff}
+      </div>
     </>
   );
 
@@ -8550,6 +8632,14 @@ export default function PowerFlowPage({
       chargingPortsLoading={chargingPorts.loading}
       portSelectOptions={portSelectOptions}
       onStationChange={onStationChange}
+    />
+  );
+
+  const popupUpdatedAt = (
+    <InverterUpdatedAgo
+      collectionTimeSec={flowUpdatedAtSec}
+      t={t}
+      variant="popup"
     />
   );
 
@@ -8808,10 +8898,18 @@ export default function PowerFlowPage({
                         data-active={solarFlowActive ? "true" : "false"}
                         role="button"
                         tabIndex={0}
-                        onClick={openSolarNodePopup}
+                        onClick={(e) =>
+                          openNodePopup(e, {
+                            variant: "solar",
+                            title: t("nodeSolar"),
+                          })
+                        }
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === " ")
-                            openSolarNodePopup(e);
+                            openNodePopup(e, {
+                              variant: "solar",
+                              title: t("nodeSolar"),
+                            });
                         }}
                       >
                         <div className="pf-solar-header">
@@ -8856,23 +8954,7 @@ export default function PowerFlowPage({
                           )}
                           id="pf-val-solar"
                         >
-                          {graphInverterOffline ? (
-                            <InverterOfflineLabel
-                              collectionTimeSec={flowUpdatedAtSec}
-                              t={t}
-                            />
-                          ) : selHuaweiStationCode ? (
-                            formatHuaweiPowerFlowNodeValue(
-                              huaweiLiveLoading,
-                              graphDisplaySolarW,
-                              t,
-                              bcp47,
-                            )
-                          ) : evOnlyGraphLoading ? (
-                            "…"
-                          ) : (
-                            formatPower(graphDisplaySolarW, t, bcp47)
-                          )}
+                          {solarPower}
                         </span>
                         {selInverterSn ? (
                           <span
@@ -8933,7 +9015,10 @@ export default function PowerFlowPage({
                           id="pf-node-grid"
                           data-active={gridFlowActive ? "true" : "false"}
                           onClick={(e) =>
-                            openNodePopup(e, { title: t("nodeGrid") })
+                            openNodePopup(e, {
+                              variant: "grid",
+                              title: t("nodeGrid"),
+                            })
                           }
                         >
                           <span className="pf-node-icon" aria-hidden>
@@ -8947,36 +9032,11 @@ export default function PowerFlowPage({
                             )}
                             id="pf-val-grid"
                           >
-                            {graphInverterOffline ? (
-                              <InverterOfflineLabel
-                                collectionTimeSec={flowUpdatedAtSec}
-                                t={t}
-                              />
-                            ) : graphOffGrid ? (
-                              t("gridOffGrid")
-                            ) : selHuaweiStationCode ? (
-                              formatHuaweiPowerFlowNodeValue(
-                                huaweiLiveLoading,
-                                graphDisplayGridW != null
-                                  ? Math.abs(graphDisplayGridW)
-                                  : null,
-                                t,
-                                bcp47,
-                              )
-                            ) : evOnlyGraphLoading ? (
-                              "…"
-                            ) : gridSelling ? (
-                              <>
-                                {kioskMode && "↓ "}
-                                {formatPower(
-                                  Math.abs(graphDisplayGridW),
-                                  t,
-                                  bcp47,
-                                )}
-                              </>
-                            ) : (
-                              formatPower(graphDisplayGridW, t, bcp47)
-                            )}
+                            {kioskMode &&
+                              gridSelling &&
+                              !selHuaweiStationCode &&
+                              "↓ "}
+                            {gridPower}
                           </span>
                           <span
                             className="pf-ess-status"
@@ -9235,186 +9295,40 @@ export default function PowerFlowPage({
                         </a>
                       ) : null}
                       <div className="pf-node-ev-stack" data-pos="right-bottom">
-                        {stationFilter.trim() ? (
+                        {evReading.href ? (
                           <a
                             className="pf-node"
                             id="pf-node-ev"
-                            href={evStationOpenHref}
+                            href={evReading.href}
                             target="_blank"
                             rel="noopener noreferrer"
                             data-active={evFlowActive ? "true" : "false"}
-                            title={t("stationLabel")}
+                            title={evReading.title}
                             onClick={(e) =>
                               openNodePopup(e, {
+                                variant: "ev",
                                 title: t("nodeEv"),
-                                actionHref: evStationOpenHref,
-                                actionLabel: "Open EV station",
                               })
                             }
                           >
-                            {evHeading}
-                            <span
-                              className={pfNodeValueClass(
-                                evStationPowerLoading &&
-                                  evStationPowerW == null,
-                              )}
-                              id="pf-val-ev"
-                            >
-                              {evStationPowerLoading && evStationPowerW == null
-                                ? "…"
-                                : formatPower(evStationPowerW, t, bcp47)}
-                            </span>
-                            <div className="pf-node-meta" id="pf-ev-tariff">
-                              {evDisplayTariffUahPerKwh != null
-                                ? formatUahPerKwhTariffLine(
-                                    evDisplayTariffUahPerKwh,
-                                  )
-                                : ""}
-                            </div>
-                          </a>
-                        ) : selEvPortsAggregate ? (
-                          <a
-                            className="pf-node"
-                            id="pf-node-ev"
-                            href={SITE_220KM_HOME}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            data-active={evFlowActive ? "true" : "false"}
-                            title={
-                              selEvPortsAcdc === "ac"
-                                ? t("essEvPortsAc")
-                                : selEvPortsAcdc === "bb"
-                                  ? t("essEvPortsBlockbaster")
-                                  : t("essEvPortsDc")
-                            }
-                            onClick={(e) =>
-                              openNodePopup(e, {
-                                title: t("nodeEv"),
-                                actionHref: SITE_220KM_HOME,
-                                actionLabel: "Open EV station",
-                              })
-                            }
-                          >
-                            {evHeading}
-                            <span
-                              className={pfNodeValueClass(
-                                evPortsLive.loading &&
-                                  evPortsDisplayPowerW == null,
-                              )}
-                              id="pf-val-ev"
-                            >
-                              {evPortsLive.loading &&
-                              evPortsDisplayPowerW == null
-                                ? "…"
-                                : formatPower(evPortsDisplayPowerW, t, bcp47)}
-                            </span>
-                            <div className="pf-node-meta" id="pf-ev-tariff">
-                              {evPortsLive.activeSessions > 0
-                                ? t("essEvPortsActiveCount", {
-                                    count: evPortsLive.activeSessions,
-                                  })
-                                : ""}
-                            </div>
-                          </a>
-                        ) : plantHasEvPorts ? (
-                          <a
-                            className="pf-node"
-                            id="pf-node-ev"
-                            href={evStationOpenHref}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            data-active={evFlowActive ? "true" : "false"}
-                            title={t("adminPlantEvPorts")}
-                            onClick={(e) =>
-                              openNodePopup(e, {
-                                title: t("nodeEv"),
-                                actionHref: evStationOpenHref,
-                                actionLabel: "Open EV station",
-                              })
-                            }
-                          >
-                            {evHeading}
-                            <span
-                              className={pfNodeValueClass(
-                                evStationPowerLoading &&
-                                  plantEvDisplayPowerW == null,
-                              )}
-                              id="pf-val-ev"
-                            >
-                              {evStationPowerLoading &&
-                              plantEvDisplayPowerW == null
-                                ? "…"
-                                : formatPower(plantEvDisplayPowerW, t, bcp47)}
-                            </span>
-                            <div className="pf-node-meta" id="pf-ev-tariff">
-                              {evDisplayTariffUahPerKwh != null
-                                ? formatUahPerKwhTariffLine(
-                                    evDisplayTariffUahPerKwh,
-                                  )
-                                : ""}
-                            </div>
-                          </a>
-                        ) : showEvAggregate ? (
-                          <a
-                            className="pf-node"
-                            id="pf-node-ev"
-                            href={SITE_220KM_HOME}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            data-active={evFlowActive ? "true" : "false"}
-                            onClick={(e) =>
-                              openNodePopup(e, {
-                                title: t("nodeEv"),
-                                actionHref: SITE_220KM_HOME,
-                                actionLabel: "Open EV station",
-                              })
-                            }
-                          >
-                            {evHeading}
-                            <span
-                              className={pfNodeValueClass(evBusy)}
-                              id="pf-val-ev"
-                            >
-                              {evBusy
-                                ? "…"
-                                : formatPower(aggregateEvFlowW, t, bcp47)}
-                            </span>
-                            <div className="pf-node-meta" id="pf-ev-tariff">
-                              {evDisplayTariffUahPerKwh != null
-                                ? formatUahPerKwhTariffLine(
-                                    evDisplayTariffUahPerKwh,
-                                  )
-                                : ""}
-                            </div>
+                            {evContent}
                           </a>
                         ) : (
-                          <div
+                          <button
+                            type="button"
                             className="pf-node pf-node-ev-disabled"
                             id="pf-node-ev"
                             data-active="false"
                             title={t("evHiddenByInverter")}
-                            role="button"
-                            tabIndex={0}
                             onClick={(e) =>
-                              openNodePopup(e, { title: t("nodeEv") })
+                              openNodePopup(e, {
+                                variant: "ev",
+                                title: t("nodeEv"),
+                              })
                             }
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === " ")
-                                openNodePopup(e, { title: t("nodeEv") });
-                            }}
                           >
-                            {evHeading}
-                            <span className="pf-node-value" id="pf-val-ev">
-                              {formatPower(null, t, bcp47)}
-                            </span>
-                            <div className="pf-node-meta" id="pf-ev-tariff">
-                              {evDisplayTariffUahPerKwh != null
-                                ? formatUahPerKwhTariffLine(
-                                    evDisplayTariffUahPerKwh,
-                                  )
-                                : ""}
-                            </div>
-                          </div>
+                            {evContent}
+                          </button>
                         )}
                       </div>
                       {pageShareUrl ? (
@@ -11099,18 +11013,14 @@ export default function PowerFlowPage({
                 aria-label={nodePopup.title || "Node details"}
                 onClick={(e) => e.stopPropagation()}
               >
-                <InverterUpdatedAgo
-                  collectionTimeSec={flowUpdatedAtSec}
-                  t={t}
-                  variant="popup"
-                />
                 {nodePopup.variant === "solar" ? (
                   <SolarNodePopupContent
                     deviceSn={selInverterSn}
                     solarForecast={solarForecast}
-                    solarPowerW={graphDisplaySolarW}
-                    solarForecastIconChar={solarForecastIconChar}
+                    power={solarPower}
                     solarForecastIconAria={solarForecastIconAria}
+                    updatedAt={popupUpdatedAt}
+                    onClose={closeNodePopup}
                     lcoeLine={
                       !referenceLcoe.loading && referenceLcoe.ok
                         ? formatUahPerKwhTariffLine(
@@ -11118,15 +11028,51 @@ export default function PowerFlowPage({
                           )
                         : ""
                     }
-                    bcp47={bcp47}
-                    evOnlyGraphLoading={evOnlyGraphLoading}
+                    t={t}
+                  />
+                ) : nodePopup.variant === "grid" ? (
+                  <FlowNodeDetails
+                    kind="grid"
+                    title={t("nodeGrid")}
+                    icon={<PowerFlowIcon name="grid" />}
+                    updatedAt={popupUpdatedAt}
+                    onClose={closeNodePopup}
+                    powerLabel={gridSelling ? t("gridSelling") : undefined}
+                    power={gridPower}
+                    detailLabel={t("flowGridTariff")}
+                    detailTitle={t("gridDamTariffNodeTitle")}
+                    detail={
+                      gridDamTariffUahPerKwh == null
+                        ? "—"
+                        : formatUahPerKwhTariffLine(gridDamTariffUahPerKwh)
+                    }
+                    t={t}
+                  />
+                ) : nodePopup.variant === "ev" ? (
+                  <FlowNodeDetails
+                    kind="ev"
+                    title={t("nodeEv")}
+                    icon={evLogo}
+                    updatedAt={popupUpdatedAt}
+                    onClose={closeNodePopup}
+                    power={evPower}
+                    detailLabel={t(
+                      evReading.sessions != null
+                        ? "flowActiveSessions"
+                        : "flowEvTariff",
+                    )}
+                    detail={evReading.sessions ?? evTariff}
+                    actionHref={evReading.href}
                     t={t}
                   />
                 ) : (
-                  <div
-                    className="pf-node pf-node-popup-tile"
-                    dangerouslySetInnerHTML={{ __html: nodePopup.html }}
-                  />
+                  <>
+                    {popupUpdatedAt}
+                    <div
+                      className="pf-node pf-node-popup-tile"
+                      dangerouslySetInnerHTML={{ __html: nodePopup.html }}
+                    />
+                  </>
                 )}
                 {nodePopup.actionHref ? (
                   <a
