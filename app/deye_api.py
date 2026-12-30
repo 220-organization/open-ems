@@ -844,12 +844,15 @@ async def _history_day_frames_payload(
 async def fetch_device_day_frames(
     device_sn: str,
     day_iso: str,
+    measure_points: Optional[list[str]] = None,
 ) -> list[tuple[datetime, list[dict[str, Any]]]]:
     """
     Frame-level history for one calendar day (``granularity=1``).
 
     Returns sorted ``(collection_ts_utc, itemList)`` tuples. ``itemList`` entries are the raw
     measure-point dicts from Deye (same shape as ``/device/latest`` dataList rows).
+    Pass ``measure_points`` to request registers that the power-chart filter would drop,
+    such as BatteryVoltage.
     """
     sn = (device_sn or "").strip()
     day = (day_iso or "").strip()[:10]
@@ -857,10 +860,13 @@ async def fetch_device_day_frames(
         return []
     if not deye_configured():
         return []
-    measure_points = await fetch_device_measure_points(sn)
-    if not measure_points:
-        # Still required by Deye for granularity=1; use hard preferred names.
-        measure_points = list(_FRAME_MEASURE_POINT_PREFERRED[:3])
+    if measure_points:
+        measure_points = [str(p).strip() for p in measure_points if str(p or "").strip()]
+    else:
+        measure_points = await fetch_device_measure_points(sn)
+        if not measure_points:
+            # Still required by Deye for granularity=1; use hard preferred names.
+            measure_points = list(_FRAME_MEASURE_POINT_PREFERRED[:3])
     payload = await _history_day_frames_payload(sn, day, measure_points)
     rows: list[dict[str, Any]] = []
     if isinstance(payload, dict) and isinstance(payload.get("dataList"), list):
